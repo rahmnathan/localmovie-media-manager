@@ -25,6 +25,8 @@ export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFav
     const [adminActionStatus, setAdminActionStatus] = useState(null);
     const [isEditingMetadata, setIsEditingMetadata] = useState(false);
     const [metadataForm, setMetadataForm] = useState({});
+    const [isMatchingImdb, setIsMatchingImdb] = useState(false);
+    const [imdbIdInput, setImdbIdInput] = useState('');
     const posterInputRef = useRef(null);
 
     if (!mediaFile) return null;
@@ -162,6 +164,43 @@ export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFav
             setAdminActionStatus({ type: 'error', message: 'Network error' });
         }
         setTimeout(() => setAdminActionStatus(null), 3000);
+    };
+
+    const canMatchImdb = mediaType === 'MOVIE' || mediaType === 'SERIES';
+
+    const openImdbMatcher = () => {
+        setImdbIdInput('');
+        setIsMatchingImdb(true);
+    };
+
+    const handleMatchImdb = async () => {
+        // Accept a bare ID or a pasted IMDb URL
+        const imdbId = (imdbIdInput.match(/tt\d{7,10}/) || [])[0];
+        if (!imdbId) {
+            setAdminActionStatus({ type: 'error', message: 'Enter an IMDb ID like tt3748528 or an IMDb URL' });
+            setTimeout(() => setAdminActionStatus(null), 3000);
+            return;
+        }
+        setIsMatchingImdb(false);
+        setAdminActionStatus({ type: 'loading', message: `Matching ${imdbId}...` });
+        try {
+            const response = await fetch(`/admin/v1/media/${mediaFile.mediaFileId}/metadata/match`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ imdbId })
+            });
+            const messages = {
+                200: { type: 'success', message: `Matched to ${imdbId} - reopen to see changes` },
+                400: { type: 'error', message: 'Invalid IMDb ID or media type' },
+                404: { type: 'error', message: 'Media not found' },
+                409: { type: 'error', message: `${imdbId} is a different type (movie vs series)` },
+                422: { type: 'error', message: `${imdbId} not found on OMDb` }
+            };
+            setAdminActionStatus(messages[response.status] || { type: 'error', message: 'Failed to match metadata' });
+        } catch (err) {
+            setAdminActionStatus({ type: 'error', message: 'Network error' });
+        }
+        setTimeout(() => setAdminActionStatus(null), 4000);
     };
 
     const handlePosterUpload = async (event) => {
@@ -339,6 +378,15 @@ export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFav
                                     >
                                         Edit Metadata
                                     </button>
+                                    {canMatchImdb && (
+                                        <button
+                                            className="detailed-media-admin__btn"
+                                            onClick={openImdbMatcher}
+                                            disabled={adminActionStatus?.type === 'loading'}
+                                        >
+                                            Match IMDb ID
+                                        </button>
+                                    )}
                                     <button
                                         className="detailed-media-admin__btn"
                                         onClick={() => posterInputRef.current?.click()}
@@ -353,6 +401,57 @@ export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFav
                                         onChange={handlePosterUpload}
                                         style={{ display: 'none' }}
                                     />
+                                </div>
+                            </div>
+                        )}
+
+                        {isMatchingImdb && (
+                            <div className="detailed-media-metadata-editor">
+                                <div className="detailed-media-metadata-editor__header">
+                                    <h3>Match IMDb ID</h3>
+                                    <button
+                                        className="detailed-media-metadata-editor__close"
+                                        onClick={() => setIsMatchingImdb(false)}
+                                    >
+                                        ✕
+                                    </button>
+                                </div>
+                                <p>
+                                    Current: {media.imdbId ? (
+                                        <a href={`https://www.imdb.com/title/${media.imdbId}/`} target="_blank" rel="noopener noreferrer">{media.imdbId}</a>
+                                    ) : 'none'}
+                                    {' · '}
+                                    <a href={`https://www.imdb.com/find/?q=${encodeURIComponent(title)}`} target="_blank" rel="noopener noreferrer">
+                                        Search IMDb for "{title}"
+                                    </a>
+                                </p>
+                                <div className="detailed-media-metadata-editor__form">
+                                    <label className="detailed-media-metadata-editor__field detailed-media-metadata-editor__field--full">
+                                        <span>IMDb ID or URL</span>
+                                        <input
+                                            type="text"
+                                            placeholder="tt3748528"
+                                            value={imdbIdInput}
+                                            onChange={(e) => setImdbIdInput(e.target.value)}
+                                            onKeyDown={(e) => e.key === 'Enter' && handleMatchImdb()}
+                                            autoFocus
+                                        />
+                                    </label>
+                                </div>
+                                <p>Replaces rating, year, plot, cast, genre and poster, and re-fetches subtitles. The file is not renamed or reconverted.</p>
+                                <div className="detailed-media-metadata-editor__buttons">
+                                    <button
+                                        className="detailed-media-btn detailed-media-btn--secondary"
+                                        onClick={() => setIsMatchingImdb(false)}
+                                    >
+                                        Cancel
+                                    </button>
+                                    <button
+                                        className="detailed-media-btn detailed-media-btn--primary"
+                                        onClick={handleMatchImdb}
+                                    >
+                                        Match
+                                    </button>
                                 </div>
                             </div>
                         )}

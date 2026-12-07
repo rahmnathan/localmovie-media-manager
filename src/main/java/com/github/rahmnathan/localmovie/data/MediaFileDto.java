@@ -36,6 +36,7 @@ public class MediaFileDto {
         private byte[] image;
         private String title;
         private String imdbRating;
+        private String imdbId;
         private String metaRating;
         private String releaseYear;
         private String actors;

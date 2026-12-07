@@ -261,12 +261,14 @@ public class MediaPersistenceService {
 
     private List<MediaFile> executeQuery(MediaRequest request, JPAQuery<MediaFile> jpaQuery, QMediaFile qMediaFile,
                                           List<Predicate> predicates, OrderSpecifier<?> orderSpecifier) {
-        // Secondary sort by mediaFileId ensures deterministic ordering for pagination
+        // Ties (e.g. same rating or year) are broken by file name so they read alphabetically; mediaFileId last
+        // keeps the order deterministic for pagination.
+        OrderSpecifier<String> titleOrder = qMediaFile.fileName.asc();
         OrderSpecifier<String> secondaryOrder = qMediaFile.mediaFileId.asc();
 
         List<String> ids = jpaQuery.from(qMediaFile)
                 .select(qMediaFile.mediaFileId)
-                .orderBy(orderSpecifier, secondaryOrder)
+                .orderBy(orderSpecifier, titleOrder, secondaryOrder)
                 .where(predicates.toArray(new Predicate[0]))
                 .offset((long) request.getPage() * request.getPageSize())
                 .limit(request.getPageSize())
@@ -281,7 +283,7 @@ public class MediaPersistenceService {
                 .where(qMediaFile.mediaFileId.in(ids))
                 .leftJoin(QMediaFile.mediaFile.media).fetchJoin()
                 .leftJoin(QMediaFile.mediaFile.parent).fetchJoin()
-                .orderBy(orderSpecifier, secondaryOrder)
+                .orderBy(orderSpecifier, titleOrder, secondaryOrder)
                 .fetch();
     }
 }

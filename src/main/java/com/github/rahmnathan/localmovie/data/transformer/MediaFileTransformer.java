@@ -35,6 +35,7 @@ public class MediaFileTransformer {
             mediaDto.title(media.getTitle());
             mediaDto.metaRating(media.getMetaRating());
             mediaDto.imdbRating(media.getImdbRating());
+            mediaDto.imdbId(media.getImdbId());
             mediaDto.created(media.getCreated());
             mediaDto.updated(media.getUpdated());
             mediaDto.releaseYear(media.getReleaseYear());

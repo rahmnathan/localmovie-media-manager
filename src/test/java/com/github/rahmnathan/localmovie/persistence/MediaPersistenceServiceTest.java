@@ -1,7 +1,9 @@
 package com.github.rahmnathan.localmovie.persistence;
 
 import com.github.rahmnathan.localmovie.BaseIntegrationTest;
+import com.github.rahmnathan.localmovie.data.MediaFileType;
 import com.github.rahmnathan.localmovie.data.MediaPath;
+import com.github.rahmnathan.localmovie.persistence.entity.Media;
 import com.github.rahmnathan.localmovie.media.MediaInitializer;
 import com.github.rahmnathan.localmovie.media.exception.InvalidMediaException;
 import com.github.rahmnathan.localmovie.persistence.entity.MediaFile;
@@ -15,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -223,6 +226,54 @@ class MediaPersistenceServiceTest extends BaseIntegrationTest {
 
         assertNotNull(dtos);
         assertFalse(dtos.isEmpty());
+    }
+
+    @Test
+    @Transactional
+    void testRatingOrderPutsUnratedLast() {
+        String parent = "RatingOrderTest";
+        for (String rating : new String[]{null, "6.5", "N/A", "8.1", "7.0"}) {
+            String name = "rating-" + rating + ".mkv";
+            mediaPersistenceService.saveMediaFile(MediaFile.builder()
+                    .parentPath(parent)
+                    .path(parent + "/" + name)
+                    .fileName(name)
+                    .mediaFileId(UUID.randomUUID().toString())
+                    .mediaFileType(MediaFileType.MOVIE)
+                    .media(Media.builder().title(name).imdbRating(rating).build())
+                    .build());
+        }
+
+        MediaRequest request = new MediaRequest(parent, "", 0, 100, "rating", null, null, "movies");
+        List<String> ratings = mediaPersistenceService.getMediaFiles(request).stream()
+                .map(mediaFile -> mediaFile.getMedia().getImdbRating())
+                .toList();
+
+        assertEquals(List.of("8.1", "7.0", "6.5"), ratings.subList(0, 3));
+        assertTrue(ratings.subList(3, 5).stream().allMatch(r -> r == null || r.equals("N/A")));
+    }
+
+    @Test
+    @Transactional
+    void testOrderTiesBrokenByFileName() {
+        String parent = "TieBreakTest";
+        for (String name : new String[]{"Zodiac.mkv", "Alien.mkv", "Memento.mkv"}) {
+            mediaPersistenceService.saveMediaFile(MediaFile.builder()
+                    .parentPath(parent)
+                    .path(parent + "/" + name)
+                    .fileName(name)
+                    .mediaFileId(UUID.randomUUID().toString())
+                    .mediaFileType(MediaFileType.MOVIE)
+                    .media(Media.builder().title(name).imdbRating("7.5").build())
+                    .build());
+        }
+
+        MediaRequest request = new MediaRequest(parent, "", 0, 100, "rating", null, null, "movies");
+        List<String> names = mediaPersistenceService.getMediaFiles(request).stream()
+                .map(MediaFile::getFileName)
+                .toList();
+
+        assertEquals(List.of("Alien.mkv", "Memento.mkv", "Zodiac.mkv"), names);
     }
 
 }

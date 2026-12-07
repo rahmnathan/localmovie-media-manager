@@ -50,6 +50,22 @@ public class MediaProvider implements Closeable {
         return media;
     }
 
+    /**
+     * Looks media up by IMDb ID instead of title, for correcting a wrong title match.
+     * The title is kept as given (movies are titled from their file name, like the title lookup does).
+     */
+    public Media getByImdbId(String imdbId, MediaType mediaType, String title) throws MediaProviderException {
+        logger.debug("Request for {} by IMDb ID: {}", mediaType, imdbId);
+
+        OmdbResponse response = omdbApi.getMediaById(imdbId, serviceConfig.getOmdb().getApiKey());
+        if (response != null && response.isSuccess() && response.getType() != null
+                && !response.getType().equalsIgnoreCase(mediaType.name())) {
+            throw new MediaTypeMismatchException("IMDb ID " + imdbId + " is a " + response.getType() + ", not a " + mediaType);
+        }
+
+        return buildMedia(response, title, null, mediaType);
+    }
+
     public Media getEpisode(String seriesTitle, Integer seasonNumber, Integer episodeNumber) throws MediaProviderException {
         logger.debug("Received request for episode. Series: {} season number: {} episode number: {}", seriesTitle, seasonNumber, episodeNumber);
 

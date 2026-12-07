@@ -24,6 +24,13 @@ public interface OmdbApi {
     @Retry(name = "omdb")
     @CircuitBreaker(name = "omdb")
     @Produces(MediaType.APPLICATION_JSON)
+    OmdbResponse getMediaById(@QueryParam("i") String imdbId,
+                              @QueryParam("apikey") String apiKey);
+
+    @GET
+    @Retry(name = "omdb")
+    @CircuitBreaker(name = "omdb")
+    @Produces(MediaType.APPLICATION_JSON)
     OmdbResponse getEpisode(@QueryParam("t") String seriesTitle,
                             @QueryParam("Season") Integer seasonNumber,
                             @QueryParam("Episode") Integer episodeNumber,

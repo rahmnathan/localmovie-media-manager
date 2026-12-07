@@ -6,6 +6,10 @@ import com.github.rahmnathan.localmovie.data.MediaPath;
 import com.github.rahmnathan.localmovie.data.MediaRequest;
 import com.github.rahmnathan.localmovie.media.MediaUpdateService;
 import com.github.rahmnathan.localmovie.media.exception.InvalidMediaException;
+import com.github.rahmnathan.localmovie.media.omdb.MediaNotFoundException;
+import com.github.rahmnathan.localmovie.media.omdb.MediaProvider;
+import com.github.rahmnathan.localmovie.media.omdb.MediaProviderException;
+import com.github.rahmnathan.localmovie.media.omdb.MediaTypeMismatchException;
 import com.github.rahmnathan.localmovie.media.recommendation.RecommendationJobService;
 import com.github.rahmnathan.localmovie.media.subtitle.SubtitleJobService;
 import com.github.rahmnathan.localmovie.persistence.MediaPersistenceService;
@@ -35,6 +39,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Slf4j
 @AllArgsConstructor
@@ -47,6 +52,7 @@ public class MediaAdminResource {
     );
     private static final int MAX_POSTER_WIDTH = 500;
     private static final int MAX_POSTER_HEIGHT = 750;
+    private static final Pattern IMDB_ID = Pattern.compile("tt\\d{7,10}");
 
     private final MediaUpdateService updateService;
     private final ServiceConfig serviceConfig;
@@ -54,6 +60,7 @@ public class MediaAdminResource {
     private final MediaPersistenceService persistenceService;
     private final SubtitleJobService subtitleJobService;
     private final MediaJobRepository mediaJobRepository;
+    private final MediaProvider mediaProvider;
 
     @PostMapping(path = "/update", consumes = MediaType.APPLICATION_JSON_VALUE)
     public void updateMedia(@RequestBody MediaRequest mediaRequest) throws InvalidMediaException {
@@ -266,6 +273,83 @@ public class MediaAdminResource {
     }
 
     @Operation(
+            summary = "Match metadata by IMDb ID",
+            description = "Replaces a wrong title match: loads metadata and poster for the given IMDb ID (movies and series only), "
+                    + "keeps the title, and re-queues subtitles for the new ID. Does not rename or reconvert the file. "
+                    + "Note: 'Refresh metadata' looks the title up again and would undo this.")
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Metadata replaced"),
+            @ApiResponse(responseCode = "400", description = "Invalid IMDb ID format, or media is not a movie or series"),
+            @ApiResponse(responseCode = "404", description = "Media file not found"),
+            @ApiResponse(responseCode = "409", description = "IMDb ID is a different type (e.g. a series ID for a movie)"),
+            @ApiResponse(responseCode = "422", description = "IMDb ID not found on OMDb"),
+            @ApiResponse(responseCode = "502", description = "OMDb request failed")
+    })
+    @PostMapping(path = "/media/{mediaFileId}/metadata/match", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<Void> matchMetadata(
+            @Parameter(description = "Media file UUID", required = true, example = "f168fb4a-4ee8-43ab-a323-8395c35c31bf")
+            @PathVariable("mediaFileId") String mediaFileId,
+            @RequestBody MetadataMatchRequest request) {
+        String imdbId = request.getImdbId() == null ? "" : request.getImdbId().trim();
+        log.info("Matching metadata for {} to IMDb ID {}", mediaFileId, imdbId);
+
+        if (!IMDB_ID.matcher(imdbId).matches()) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Optional<MediaFile> mediaFileOpt = persistenceService.findByMediaFileId(mediaFileId);
+        if (mediaFileOpt.isEmpty() || mediaFileOpt.get().getMedia() == null) {
+            return ResponseEntity.notFound().build();
+        }
+
+        MediaFile mediaFile = mediaFileOpt.get();
+        Media media = mediaFile.getMedia();
+        var mediaType = media.getMediaType();
+        if (mediaType != com.github.rahmnathan.localmovie.media.omdb.MediaType.MOVIE
+                && mediaType != com.github.rahmnathan.localmovie.media.omdb.MediaType.SERIES) {
+            return ResponseEntity.badRequest().build();
+        }
+
+        Media matched;
+        try {
+            matched = mediaProvider.getByImdbId(imdbId, mediaType, media.getTitle());
+        } catch (MediaTypeMismatchException e) {
+            log.warn("IMDb match rejected for {}: {}", mediaFileId, e.getMessage());
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        } catch (MediaNotFoundException e) {
+            return ResponseEntity.status(422).build();
+        } catch (MediaProviderException | RuntimeException e) {
+            log.error("OMDb lookup by IMDb ID failed for {}", mediaFileId, e);
+            return ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+        }
+
+        // Update the existing entity in place so views, favorites and the file link are untouched.
+        media.setImdbId(matched.getImdbId());
+        media.setImdbRating(matched.getImdbRating());
+        media.setMetaRating(matched.getMetaRating());
+        media.setReleaseYear(matched.getReleaseYear());
+        media.setGenre(matched.getGenre());
+        media.setPlot(matched.getPlot());
+        media.setActors(matched.getActors());
+        if (matched.getImage() != null) {
+            if (media.getImage() != null) {
+                media.getImage().setImage(matched.getImage().getImage());
+            } else {
+                media.setImage(new MediaImage(matched.getImage().getImage(), media));
+            }
+        }
+        persistenceService.saveMediaFile(mediaFile);
+        log.info("Metadata for {} matched to {}", mediaFileId, imdbId);
+
+        // Subtitles were fetched for the old (wrong) IMDb ID.
+        if (Boolean.TRUE.equals(mediaFile.getStreamable())) {
+            subtitleJobService.queueSubtitleFetch(mediaFile, imdbId, true);
+        }
+
+        return ResponseEntity.ok().build();
+    }
+
+    @Operation(
             summary = "Upload poster",
             description = "Uploads a new poster image for the given media file.")
     @ApiResponses({
@@ -351,6 +435,11 @@ public class MediaAdminResource {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         ImageIO.write(resized, "jpg", output);
         return output.toByteArray();
+    }
+
+    @Data
+    public static class MetadataMatchRequest {
+        private String imdbId;
     }
 
     @Data

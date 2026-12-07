@@ -32,6 +32,9 @@ public class OmdbResponse {
     @JsonProperty("Poster")
     private String poster;
 
+    @JsonProperty("Type")
+    private String type;
+
     @JsonProperty("imdbID")
     private String imdbId;
 
