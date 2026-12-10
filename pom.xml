@@ -33,6 +33,12 @@
     </scm>
 
     <dependencies>
+        <!-- IP -> city lookup for stream locations (reads DB-IP / MaxMind .mmdb files) -->
+        <dependency>
+            <groupId>com.maxmind.geoip2</groupId>
+            <artifactId>geoip2</artifactId>
+            <version>4.3.0</version>
+        </dependency>
         <dependency>
             <groupId>org.bouncycastle</groupId>
             <artifactId>bcprov-jdk18on</artifactId>

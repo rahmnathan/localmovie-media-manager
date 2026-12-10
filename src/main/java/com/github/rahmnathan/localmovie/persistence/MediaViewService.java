@@ -1,14 +1,17 @@
 package com.github.rahmnathan.localmovie.persistence;
 
 import com.github.rahmnathan.localmovie.data.MediaRequest;
+import com.github.rahmnathan.localmovie.geo.GeoLocationService;
 import com.github.rahmnathan.localmovie.persistence.entity.MediaFile;
 import com.github.rahmnathan.localmovie.persistence.entity.MediaUser;
 import com.github.rahmnathan.localmovie.persistence.entity.MediaView;
 import com.github.rahmnathan.localmovie.persistence.repository.MediaFileRepository;
 import com.github.rahmnathan.localmovie.persistence.repository.MediaUserRepository;
 import com.github.rahmnathan.localmovie.persistence.repository.MediaViewRepository;
+import com.github.rahmnathan.localmovie.web.filter.ClientInfoProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -26,11 +29,14 @@ import java.util.Optional;
 public class MediaViewService {
     private static final double MILLISECONDS_TO_SECONDS = 1000.0;
     private static final double ASSUME_MILLISECONDS_THRESHOLD = 100_000.0;
+    private static final int MAX_USER_AGENT_LENGTH = 512;
 
     private final MediaFileRepository fileRepository;
     private final MediaViewRepository mediaViewRepository;
     private final MediaUserRepository userRepository;
     private final SecurityUtils securityUtils;
+    private final ClientInfoProvider clientInfoProvider;
+    private final GeoLocationService geoLocationService;
 
     @Transactional
     public void addView(String id, Double position, Double duration) {
@@ -56,6 +62,7 @@ public class MediaViewService {
         if (existingView.isEmpty()) {
             MediaUser mediaUser = userRepository.findByUserId(userName).orElse(new MediaUser(userName));
             MediaView mediaView = new MediaView(mediaFile, mediaUser, normalizedPosition, normalizedDuration);
+            updateClientLocation(mediaView);
             mediaFile.addMediaView(mediaView);
             mediaUser.addMediaView(mediaView);
             userRepository.save(mediaUser);
@@ -66,9 +73,47 @@ public class MediaViewService {
             if (normalizedDuration != null && normalizedDuration > 0) {
                 mediaView.setDuration(normalizedDuration);
             }
+            updateClientLocation(mediaView);
         }
 
         fileRepository.save(mediaFile);
+    }
+
+    /**
+     * Records where the current request comes from (client IP, user agent, approximate location).
+     * Kept as the latest value only; the location is looked up again when the IP changes or when no
+     * location was found before (e.g. the GeoIP database wasn't available yet).
+     */
+    void updateClientLocation(MediaView mediaView) {
+        clientInfoProvider.current().ifPresent(client -> {
+            if (StringUtils.isNotBlank(client.userAgent())) {
+                mediaView.setUserAgent(StringUtils.truncate(client.userAgent(), MAX_USER_AGENT_LENGTH));
+            }
+            if (StringUtils.isBlank(client.ip())) {
+                return;
+            }
+            boolean ipChanged = !client.ip().equals(mediaView.getClientIp());
+            boolean noLocation = mediaView.getCountry() == null;
+            if (!ipChanged && !noLocation) {
+                return;
+            }
+            mediaView.setClientIp(client.ip());
+            geoLocationService.lookup(client.ip()).ifPresentOrElse(location -> {
+                mediaView.setCity(location.city());
+                mediaView.setRegion(location.region());
+                mediaView.setCountry(location.country());
+                mediaView.setLatitude(location.latitude());
+                mediaView.setLongitude(location.longitude());
+            }, () -> {
+                if (ipChanged) {
+                    mediaView.setCity(null);
+                    mediaView.setRegion(null);
+                    mediaView.setCountry(null);
+                    mediaView.setLatitude(null);
+                    mediaView.setLongitude(null);
+                }
+            });
+        });
     }
 
     public long countHistory() {

@@ -26,8 +26,7 @@ public class LoggingFilter implements Filter {
 
             MDC.put(X_CORRELATION_ID, getxCorrelationId(httpServletRequest));
 
-            String clientAddress = httpServletRequest.getHeader("x-original-forwarded-for");
-            MDC.put(CLIENT_ADDRESS, clientAddress);
+            MDC.put(CLIENT_ADDRESS, getClientAddress(httpServletRequest));
 
             String userAgent = httpServletRequest.getHeader(HttpHeaders.USER_AGENT);
             MDC.put(USER_AGENT, userAgent);
@@ -36,6 +35,23 @@ public class LoggingFilter implements Filter {
         } finally {
             MDC.clear();
         }
+    }
+
+    /**
+     * Client IP for logging. The Envoy gateway appends the address of the peer it received the
+     * connection from (the real client, via PROXY protocol from HAProxy) to X-Forwarded-For, so the
+     * last entry can't be spoofed by the client. Earlier entries can. This assumes the app is not
+     * behind Cloudflare (movies.nathanrahm.com is DNS-only); behind it, the last entry would be a
+     * Cloudflare edge IP.
+     */
+    static String getClientAddress(HttpServletRequest request) {
+        String forwardedFor = request.getHeader("x-forwarded-for");
+        if (StringUtils.isNotBlank(forwardedFor)) {
+            String[] hops = forwardedFor.split(",");
+            return hops[hops.length - 1].trim();
+        }
+
+        return request.getRemoteAddr();
     }
 
     private String getxCorrelationId(HttpServletRequest servletRequest) {

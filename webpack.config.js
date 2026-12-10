@@ -8,7 +8,9 @@ module.exports = {
     output: {
         path: path.join(__dirname, 'src/main/resources/static/built'),
         filename: 'bundle.js',
-        chunkFilename: '[name].bundle.js',
+        // Content hash: a new build never reuses a chunk URL, so a cached chunk can't mismatch bundle.js.
+        chunkFilename: '[name].[contenthash].bundle.js',
+        clean: true,
         publicPath: '/built/'
     },
     module: {

@@ -32,6 +32,15 @@ public class MediaView implements Serializable {
     private LocalDateTime created;
     private LocalDateTime updated;
 
+    // Where this view was last watched from (overwritten on each position update)
+    private String clientIp;
+    private String userAgent;
+    private String city;
+    private String region;
+    private String country;
+    private Double latitude;
+    private Double longitude;
+
     @Version
     private Long version;
 

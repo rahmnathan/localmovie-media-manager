@@ -22,6 +22,35 @@ spec:
         app: localmovies
     spec:
       serviceAccountName: localmovies
+      # Downloads DB-IP "IP to City Lite" (CC BY 4.0, https://db-ip.com) for stream locations
+      # (GeoLocationService). Refreshed on every pod start; DB-IP publishes a new file monthly.
+      # Never blocks startup: if the download fails, locations just stay empty.
+      initContainers:
+        - name: geoip-download
+          image: curlimages/curl:8.24.0
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              this_month=$(date -u +%Y-%m)
+              last_month=$(date -u -d "@$(( $(date +%s) - 32 * 86400 ))" +%Y-%m)
+              for m in "$this_month" "$last_month"; do
+                if curl -fsSL --max-time 180 -o /geoip/db.mmdb.gz "https://download.db-ip.com/free/dbip-city-lite-$m.mmdb.gz" \
+                   && gunzip -f /geoip/db.mmdb.gz && mv /geoip/db.mmdb /geoip/dbip-city-lite.mmdb; then
+                  echo "Downloaded DB-IP City Lite $m"; exit 0
+                fi
+                echo "DB-IP City Lite $m not available"
+              done
+              echo "GeoIP download failed; stream locations will be empty until the next restart"
+              exit 0
+          volumeMounts:
+            - name: geoip
+              mountPath: /geoip
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
       containers:
         - image: {{.Values.localmovies.imageRepository}}/localmovie-media-manager:@project.version@
           imagePullPolicy: Always
@@ -43,6 +72,9 @@ spec:
               readOnly: true
             - name: secrets
               mountPath: /workspace/secrets
+              readOnly: true
+            - name: geoip
+              mountPath: /geoip
               readOnly: true
               # media(number) is a required convention for video conversion
             - name: media1
@@ -103,6 +135,9 @@ spec:
             items:
               - key: application.yml
                 path: application.yml
+        - name: geoip
+          emptyDir:
+            sizeLimit: 512Mi
         - name: secrets
           secret:
             # Create this secret via: kubectl create secret generic localmovie-firebase-key --from-file=google-services.json
