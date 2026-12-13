@@ -1,6 +1,7 @@
 import React, { memo, useEffect, useState } from 'react';
 import { UserPreferences } from './userPreferences.js';
 import { DetailedMediaView } from './DetailedMediaView.jsx';
+import { formatRuntime, getRuntimeSeconds } from './runtime.js';
 
 const posterBasePath = '/localmovie/v1/media/';
 
@@ -141,6 +142,7 @@ const MediaComponent = (props) => {
     const rating = media.imdbRating || '';
 
     const isPlayable = mediaFile.streamable;
+    const runtime = isPlayable ? formatRuntime(getRuntimeSeconds(mediaFile)) : null;
     const ariaLabel = isPlayable
         ? `Play ${title} from ${year}. Rating: ${rating || 'not rated'}`
         : `Open folder ${title}`;
@@ -198,6 +200,7 @@ const MediaComponent = (props) => {
                     <h3 className="media-card__title">{title}</h3>
                     <div className="media-card__meta">
                         {year > 0 && <span className="media-card__year">{year}</span>}
+                        {runtime && <span className="media-card__runtime">{runtime}</span>}
                         {rating && (
                             <span className="media-card__rating">
                                 <img src={'imdb.png'} alt={'IMDB'} className="media-card__imdb-icon"/>

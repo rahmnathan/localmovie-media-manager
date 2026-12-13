@@ -39,6 +39,9 @@ public class MediaFileTransformer {
             mediaDto.created(media.getCreated());
             mediaDto.updated(media.getUpdated());
             mediaDto.releaseYear(media.getReleaseYear());
+            if (media.getRuntimeMinutes() != null && media.getRuntimeMinutes() > 0) {
+                mediaDto.runtimeMinutes(media.getRuntimeMinutes());
+            }
             mediaDto.number(media.getNumber());
             if (includeDetails) {
                 mediaDto.actors(media.getActors());

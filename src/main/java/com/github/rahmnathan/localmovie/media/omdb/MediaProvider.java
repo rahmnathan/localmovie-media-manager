@@ -76,6 +76,26 @@ public class MediaProvider implements Closeable {
         return media;
     }
 
+    /**
+     * Runtime only, by IMDb ID (no poster download), for back-filling media stored before runtime was saved.
+     * Returns 0 when OMDb has no runtime for it.
+     */
+    public int getRuntimeMinutes(String imdbId) throws MediaProviderException {
+        OmdbResponse response = omdbApi.getMediaById(imdbId, serviceConfig.getOmdb().getApiKey());
+        if (response == null) {
+            throw new MediaProviderException("No response from OMDb for " + imdbId);
+        }
+        if (!response.isSuccess()) {
+            String error = response.getError() == null ? "" : response.getError();
+            // Only a definite "no such ID" counts as not found; limits and outages must not be stored as "no runtime".
+            if (error.toLowerCase().contains("incorrect imdb id") || error.toLowerCase().contains("not found")) {
+                throw new MediaNotFoundException("OMDb has no " + imdbId + ": " + error);
+            }
+            throw new MediaProviderException("OMDb lookup failed for " + imdbId + ": " + error);
+        }
+        return response.getRuntimeMinutes();
+    }
+
     private Media buildMedia(OmdbResponse response, String requestedTitle, Integer number, MediaType mediaType) throws MediaProviderException {
         if (response == null || !response.isSuccess()) {
             throw new MediaNotFoundException("Media not found.");
@@ -89,6 +109,7 @@ public class MediaProvider implements Closeable {
                 .genre(response.getGenre())
                 .plot(response.getPlot())
                 .actors(response.getActors())
+                .runtimeMinutes(response.getRuntimeMinutes())
                 .imdbId(response.getImdbId());
 
         if (mediaType == MediaType.EPISODE || mediaType == MediaType.SERIES) {

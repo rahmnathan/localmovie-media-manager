@@ -505,7 +505,8 @@ body {
     margin-top: 6px;
 }
 
-.media-card__year {
+.media-card__year,
+.media-card__runtime {
     color: rgba(255, 255, 255, 0.85);
     font-size: 12px;
     font-weight: var(--font-medium);
@@ -2245,6 +2246,7 @@ body {
     }
 
     .media-card__year,
+    .media-card__runtime,
     .media-card__rating {
         font-size: 11px;
     }

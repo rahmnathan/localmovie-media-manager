@@ -37,6 +37,8 @@ public class Media implements Serializable {
     private String plot;
     private String genre;
     private Integer number;
+    /** Runtime in minutes from OMDb. null = not looked up yet, 0 = OMDb has none. */
+    private Integer runtimeMinutes;
     @Column(name = "imdb_id", length = 20)
     private String imdbId;
     private LocalDateTime created;
@@ -77,6 +79,7 @@ public class Media implements Serializable {
                 ", plot='" + plot + '\'' +
                 ", genre='" + genre + '\'' +
                 ", number=" + number +
+                ", runtimeMinutes=" + runtimeMinutes +
                 ", created=" + created +
                 ", updated=" + updated +
                 '}';
@@ -102,6 +105,7 @@ public class Media implements Serializable {
                 .imdbRating(imdbRating)
                 .metaRating(metaRating)
                 .releaseYear(releaseYear)
+                .runtimeMinutes(runtimeMinutes)
                 .mediaType(mediaType)
                 .plot(plot)
                 .title(title)

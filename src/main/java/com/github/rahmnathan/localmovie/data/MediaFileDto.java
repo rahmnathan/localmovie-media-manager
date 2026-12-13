@@ -39,6 +39,8 @@ public class MediaFileDto {
         private String imdbId;
         private String metaRating;
         private String releaseYear;
+        /** Runtime in minutes; null when unknown. */
+        private Integer runtimeMinutes;
         private String actors;
         private String plot;
         private String genre;

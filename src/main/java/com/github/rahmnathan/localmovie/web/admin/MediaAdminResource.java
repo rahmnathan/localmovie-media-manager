@@ -328,6 +328,7 @@ public class MediaAdminResource {
         media.setImdbRating(matched.getImdbRating());
         media.setMetaRating(matched.getMetaRating());
         media.setReleaseYear(matched.getReleaseYear());
+        media.setRuntimeMinutes(matched.getRuntimeMinutes());
         media.setGenre(matched.getGenre());
         media.setPlot(matched.getPlot());
         media.setActors(matched.getActors());

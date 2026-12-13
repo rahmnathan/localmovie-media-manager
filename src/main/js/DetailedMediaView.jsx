@@ -1,25 +1,11 @@
 import React, { useState, useRef } from 'react';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { buildPosterUri } from './Media.jsx';
+import { formatRuntime, getRuntimeSeconds } from './runtime.js';
 
 // Path depth constants for determining if media is playable
 const MOVIE_DIRECTORY_DEPTH = 2;
 const SERIES_EPISODE_DEPTH = 4;
-
-/**
- * Format duration in seconds to human-readable format (e.g., "1h 42m" or "45m")
- */
-const formatRuntime = (seconds) => {
-    if (!seconds || seconds <= 0) return null;
-
-    const hours = Math.floor(seconds / 3600);
-    const minutes = Math.floor((seconds % 3600) / 60);
-
-    if (hours > 0) {
-        return `${hours}h ${minutes}m`;
-    }
-    return `${minutes}m`;
-};
 
 export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFavorite = false, onToggleFavorite, isLoadingDetails = false, adminModeEnabled = false }) => {
     const [adminActionStatus, setAdminActionStatus] = useState(null);
@@ -48,10 +34,10 @@ export const DetailedMediaView = ({ mediaFile, isOpen, onClose, playMedia, isFav
     const isPlayable = (path?.includes("Movies") && pathDepth === MOVIE_DIRECTORY_DEPTH) ||
                        pathDepth === SERIES_EPISODE_DEPTH;
 
-    // Check if user can resume and get runtime from views
+    // Check if user can resume; runtime from OMDb, else from the last view
     const mediaViews = mediaFile.mediaViews;
     const canResume = mediaViews?.length > 0 && (mediaViews[0]?.position || 0) > 0;
-    const runtime = mediaViews?.length > 0 ? formatRuntime(mediaViews[0]?.duration) : null;
+    const runtime = formatRuntime(getRuntimeSeconds(mediaFile));
     const resumePosition = canResume ? formatRuntime(mediaViews[0]?.position) : null;
 
     const handlePlay = () => {
