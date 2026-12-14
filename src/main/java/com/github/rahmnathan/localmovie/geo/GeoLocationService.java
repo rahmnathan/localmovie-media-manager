@@ -61,11 +61,11 @@ public class GeoLocationService {
 
     private static GeoLocation toGeoLocation(CityResponse response) {
         return new GeoLocation(
-                response.getCity().getName(),
-                response.getMostSpecificSubdivision().getName(),
-                response.getCountry().getName(),
-                response.getLocation().getLatitude(),
-                response.getLocation().getLongitude());
+                response.city().name(),
+                response.mostSpecificSubdivision().name(),
+                response.country().name(),
+                response.location().latitude(),
+                response.location().longitude());
     }
 
     static boolean isPublic(InetAddress address) {
@@ -95,7 +95,7 @@ public class GeoLocationService {
                         DatabaseReader previous = reader;
                         reader = new DatabaseReader.Builder(databasePath.toFile()).build();
                         loadedModifiedTime = modified;
-                        log.info("Loaded GeoIP database {} ({})", databasePath, reader.getMetadata().getDatabaseType());
+                        log.info("Loaded GeoIP database {} ({})", databasePath, reader.getMetadata().databaseType());
                         if (previous != null) {
                             previous.close();
                         }

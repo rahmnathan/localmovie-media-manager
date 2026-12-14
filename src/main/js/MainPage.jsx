@@ -4,7 +4,7 @@ import { HistoryList } from './HistoryList.jsx';
 import { RecommendationsList } from './RecommendationsList.jsx';
 import { ControlBar, getAdminModeEnabled } from './ControlBar.jsx';
 import { trackPromise } from 'react-promise-tracker';
-import {createSearchParams, useNavigate, useSearchParams} from 'react-router-dom';
+import {createSearchParams, useNavigate, useSearchParams} from 'react-router';
 import {LoadingIndicator} from "./LoadingIndicator.jsx";
 import {SkeletonLoader} from "./SkeletonCard.jsx";
 import {UserPreferences} from "./userPreferences.js";

@@ -2,7 +2,7 @@ import React, { useEffect, useState, useRef, useCallback } from 'react';
 import ReactPlayer from 'react-player';
 import Cookies from 'universal-cookie';
 import { trackPromise } from 'react-promise-tracker';
-import { useParams, useSearchParams, useNavigate } from 'react-router-dom';
+import { useParams, useSearchParams, useNavigate } from 'react-router';
 import { Dialog, DialogPanel, DialogTitle } from '@headlessui/react';
 import { getAutoplayEnabled } from './ControlBar.jsx';
 import { useChromecast } from './hooks/useChromecast.js';

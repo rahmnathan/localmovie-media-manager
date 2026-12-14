@@ -3,7 +3,7 @@ package com.github.rahmnathan.localmovie;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
@@ -15,10 +15,10 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 public abstract class BaseIntegrationTest {
 
-    static final PostgreSQLContainer<?> postgres;
+    static final PostgreSQLContainer postgres;
 
     static {
-        postgres = new PostgreSQLContainer<>("postgres:18-alpine")
+        postgres = new PostgreSQLContainer("postgres:18-alpine")
                 .withReuse(true);
         postgres.start();
     }

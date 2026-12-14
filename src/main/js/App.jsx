@@ -1,4 +1,5 @@
-import {RouterProvider, createBrowserRouter} from "react-router-dom";
+import {createBrowserRouter} from "react-router";
+import {RouterProvider} from "react-router/dom";
 import React, { Suspense, lazy } from "react";
 import ReactDOM from "react-dom/client";
 import { MainPage } from "./MainPage.jsx";
