@@ -21,7 +21,9 @@ module.exports = {
                 use: [{
                     loader: 'babel-loader',
                     options: {
-                        presets: ["@babel/preset-env", "@babel/preset-react"]
+                        // Babel 8's preset-react compiles JSX for development (jsxDEV) unless told otherwise, and React's
+                        // production build has no jsxDEV ("y.jsxDEV is not a function" in 7.196). Keep this explicit.
+                        presets: ["@babel/preset-env", ["@babel/preset-react", { runtime: "automatic", development: false }]]
                     }
                 }]
             }
