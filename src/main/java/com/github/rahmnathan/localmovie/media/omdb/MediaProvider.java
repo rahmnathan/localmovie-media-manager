@@ -1,14 +1,17 @@
 package com.github.rahmnathan.localmovie.media.omdb;
 
+import com.fasterxml.jackson.core.JacksonException;
 import com.github.rahmnathan.localmovie.config.ServiceConfig;
 import com.github.rahmnathan.localmovie.persistence.entity.Media;
 import com.github.rahmnathan.localmovie.persistence.entity.MediaImage;
+import jakarta.ws.rs.ProcessingException;
 import jakarta.ws.rs.client.Client;
 import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.core.Response;
 import org.jboss.resteasy.client.jaxrs.ResteasyWebTarget;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.Closeable;
@@ -22,11 +25,17 @@ public class MediaProvider implements Closeable {
     private final OmdbApi omdbApi;
     private final ServiceConfig serviceConfig;
 
+    @Autowired
     public MediaProvider(ServiceConfig serviceConfig) {
+        this(serviceConfig, OMDB_URL);
+    }
+
+    // Package-private: tests point this at a local server.
+    MediaProvider(ServiceConfig serviceConfig, String omdbUrl) {
         this.serviceConfig = serviceConfig;
         this.client = ClientBuilder.newBuilder().build();
 
-        ResteasyWebTarget target = (ResteasyWebTarget) client.target(OMDB_URL);
+        ResteasyWebTarget target = (ResteasyWebTarget) client.target(omdbUrl);
         this.omdbApi = target.proxy(OmdbApi.class);
     }
 
@@ -81,7 +90,17 @@ public class MediaProvider implements Closeable {
      * Returns 0 when OMDb has no runtime for it.
      */
     public int getRuntimeMinutes(String imdbId) throws MediaProviderException {
-        OmdbResponse response = omdbApi.getMediaById(imdbId, serviceConfig.getOmdb().getApiKey());
+        OmdbResponse response;
+        try {
+            response = omdbApi.getMediaById(imdbId, serviceConfig.getOmdb().getApiKey());
+        } catch (ProcessingException e) {
+            // OMDb sometimes returns invalid JSON for one record (e.g. tt21601996: a plot with a badly escaped HTML link).
+            // That is permanent for the record, so treat it as "no runtime" rather than an outage that blocks the queue.
+            if (hasCause(e, JacksonException.class)) {
+                throw new MediaNotFoundException("OMDb returned unreadable JSON for " + imdbId + ": " + e.getMessage());
+            }
+            throw e;
+        }
         if (response == null) {
             throw new MediaProviderException("No response from OMDb for " + imdbId);
         }
@@ -94,6 +113,15 @@ public class MediaProvider implements Closeable {
             throw new MediaProviderException("OMDb lookup failed for " + imdbId + ": " + error);
         }
         return response.getRuntimeMinutes();
+    }
+
+    private static boolean hasCause(Throwable e, Class<? extends Throwable> type) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (type.isInstance(t)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private Media buildMedia(OmdbResponse response, String requestedTitle, Integer number, MediaType mediaType) throws MediaProviderException {
