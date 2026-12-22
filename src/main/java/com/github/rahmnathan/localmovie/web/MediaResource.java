@@ -10,6 +10,8 @@ import com.github.rahmnathan.localmovie.media.recommendation.RecommendationServi
 import com.github.rahmnathan.localmovie.persistence.MediaPersistenceService;
 
 import java.util.List;
+import java.util.Set;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
@@ -35,6 +37,9 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping(value = "/localmovie/v1/media")
 public class MediaResource {
     private static final String RESPONSE_HEADER_COUNT = "Count";
+    // Name or id, depending on how the account signed in
+    private static final Set<String> DEMO_USERS = Set.of("demouser", "def8e370-c7e6-4fc8-9301-7a40765927db");
+    private static final String DEMO_TITLE = "big buck bunny";
     private final MediaPersistenceService persistenceService;
     private final SecurityService securityService;
     private final MediaSubtitleRepository subtitleRepository;
@@ -44,7 +49,13 @@ public class MediaResource {
     @PostMapping(produces= MediaType.APPLICATION_JSON_VALUE, consumes = MediaType.APPLICATION_JSON_VALUE)
     public List<MediaFileDto> getMedia(@RequestBody @Valid MediaRequest mediaRequest, HttpServletResponse response) {
         log.info("Received request: {}", mediaRequest.toString());
-        handleDemoUser(mediaRequest);
+
+        if (isDemoUser()) {
+            List<MediaFileDto> demoMedia = getDemoMedia(mediaRequest);
+            demoMedia.forEach(this::addSignedPosterUrl);
+            response.setHeader(RESPONSE_HEADER_COUNT, String.valueOf(demoMedia.size()));
+            return demoMedia;
+        }
 
         if (mediaRequest.getPage() == 0) {
             getMediaCount(mediaRequest, response);
@@ -61,6 +72,7 @@ public class MediaResource {
     public Optional<MediaFileDto> getMedia(@PathVariable("mediaFileId") String mediaFileId) {
         log.info("Received media request for id - {}", mediaFileId);
         return persistenceService.getMediaFileDtoById(mediaFileId)
+                .filter(mediaFile -> !isDemoUser() || isDemoMedia(mediaFile))
                 .map(this::addSignedPosterUrl);
     }
 
@@ -68,7 +80,7 @@ public class MediaResource {
     public void getMediaCount(@RequestBody MediaRequest mediaRequest, HttpServletResponse response){
         log.info("Received count request: {}", mediaRequest);
 
-        long count = persistenceService.countMediaFiles(mediaRequest);
+        long count = isDemoUser() ? getDemoMedia(mediaRequest).size() : persistenceService.countMediaFiles(mediaRequest);
 
         log.info("Returning count of - {}", count);
         response.setHeader(RESPONSE_HEADER_COUNT, String.valueOf(count));
@@ -79,7 +91,7 @@ public class MediaResource {
         log.info("Received request to generate stream url - {}", mediaFileId);
 
         Optional<MediaFile> mediaFilePath = persistenceService.findByMediaFileId(mediaFileId);
-        if(mediaFilePath.isEmpty()){
+        if(mediaFilePath.isEmpty() || isHiddenFromUser(mediaFileId)){
             log.warn("Media file not found for id.");
             return ResponseEntity.notFound().build();
         }
@@ -100,7 +112,7 @@ public class MediaResource {
     @GetMapping(path = "/{mediaFileId}/poster")
     public ResponseEntity<byte[]> getPoster(@PathVariable("mediaFileId") String id) {
         log.info("Streaming poster - {}", id);
-        byte[] image = persistenceService.getMediaImageById(id);
+        byte[] image = isHiddenFromUser(id) ? null : persistenceService.getMediaImageById(id);
         if (image == null) {
             return ResponseEntity.notFound().build();
         }
@@ -113,6 +125,9 @@ public class MediaResource {
     @PostMapping(path = "/{mediaFileId}/favorite")
     public ResponseEntity<Void> addFavorite(@PathVariable("mediaFileId") String mediaFileId) {
         log.info("Adding favorite - {}", mediaFileId);
+        if (isHiddenFromUser(mediaFileId)) {
+            return ResponseEntity.notFound().build();
+        }
         persistenceService.addFavorite(mediaFileId);
         return ResponseEntity.ok().build();
     }
@@ -161,6 +176,7 @@ public class MediaResource {
                             .rank(rec.getRank())
                             .build();
                 })
+                .filter(recommendation -> !isDemoUser() || isDemoMedia(recommendation.getMediaFile()))
                 .toList();
     }
 
@@ -169,10 +185,27 @@ public class MediaResource {
         return mediaFile;
     }
 
-    private void handleDemoUser(MediaRequest mediaRequest) {
-        if("demouser".equalsIgnoreCase(getUsername()) || "def8e370-c7e6-4fc8-9301-7a40765927db".equalsIgnoreCase(getUsername())) {
-            mediaRequest.setQ("Big Buck Bunny");
+    private boolean isDemoUser() {
+        return DEMO_USERS.contains(getUsername().toLowerCase(Locale.ROOT));
+    }
+
+    private static boolean isDemoMedia(MediaFileDto mediaFile) {
+        return mediaFile.getMedia() != null && mediaFile.getMedia().getTitle() != null
+                && mediaFile.getMedia().getTitle().toLowerCase(Locale.ROOT).contains(DEMO_TITLE);
+    }
+
+    private boolean isHiddenFromUser(String mediaFileId) {
+        return isDemoUser() && persistenceService.getMediaFileDtoById(mediaFileId).filter(MediaResource::isDemoMedia).isEmpty();
+    }
+
+    /** What the demo account gets for any list, including history and favorites, which ignore the search text. */
+    private List<MediaFileDto> getDemoMedia(MediaRequest mediaRequest) {
+        if (mediaRequest.getPage() > 0) {
+            return List.of();
         }
+        mediaRequest.setQ(DEMO_TITLE);
+        mediaRequest.setPageSize(100);
+        return persistenceService.getMediaFileDtos(mediaRequest).stream().filter(MediaResource::isDemoMedia).toList();
     }
 
     private String getUsername(){

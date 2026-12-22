@@ -66,8 +66,8 @@ public class SubtitleProvider {
 
         String token = authManager.getToken();
         if (token == null) {
-            logger.warn("Failed to authenticate with OpenSubtitles");
-            return Optional.empty();
+            // Not an empty result: that means OpenSubtitles has no subtitle, and is remembered for weeks
+            throw new IllegalStateException("Failed to authenticate with OpenSubtitles");
         }
 
         return searchAndDownload(imdbId, token);
@@ -132,15 +132,14 @@ public class SubtitleProvider {
         }
 
         if (downloadResponse == null || downloadResponse.getLink() == null) {
-            logger.warn("Failed to get download link for subtitle: {}", subtitleId);
-            return Optional.empty();
+            throw new IllegalStateException("Failed to get download link for subtitle: " + subtitleId);
         }
 
         authManager.updateRemainingDownloads(downloadResponse.getRemaining());
 
         String vttContent = fetchSubtitleContent(downloadResponse.getLink());
         if (vttContent == null) {
-            return Optional.empty();
+            throw new IllegalStateException("Failed to download subtitle: " + subtitleId);
         }
 
         logger.info("Successfully fetched subtitle for IMDB ID: {} (OpenSubtitles ID: {})", imdbId, subtitleId);

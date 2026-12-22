@@ -204,12 +204,15 @@ public class MediaInitializer {
 
         log.info("Found {} existing media files needing subtitles", mediaFilesNeedingSubtitles.size());
 
+        int queued = 0;
         for (MediaFile mediaFile : mediaFilesNeedingSubtitles) {
             String imdbId = mediaFile.getMedia().getImdbId();
-            subtitleJobService.queueSubtitleFetch(mediaFile, imdbId);
+            if (subtitleJobService.queueSubtitleFetch(mediaFile, imdbId, false)) {
+                queued++;
+            }
         }
 
-        log.info("Queued subtitle jobs for {} existing media files", mediaFilesNeedingSubtitles.size());
+        log.info("Queued subtitle jobs for {} existing media files", queued);
         meterRegistry.timer("localmovies.subtitle-initialization").record(System.currentTimeMillis() - startTime, TimeUnit.MILLISECONDS);
     }
 

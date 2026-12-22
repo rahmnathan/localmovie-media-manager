@@ -76,14 +76,12 @@ class SubtitleProviderTest {
     }
 
     @Test
-    void fetchSubtitle_whenAuthFails_returnsEmpty() throws DownloadQuotaExceededException {
+    void fetchSubtitle_whenAuthFails_throwsSoItIsRetried() {
         when(openSubtitlesConfig.isEnabled()).thenReturn(true);
         when(authManager.hasDownloadsRemaining()).thenReturn(true);
         when(authManager.getToken()).thenReturn(null);
 
-        Optional<SubtitleResult> result = subtitleProvider.fetchSubtitle("tt1234567");
-
-        assertTrue(result.isEmpty());
+        assertThrows(IllegalStateException.class, () -> subtitleProvider.fetchSubtitle("tt1234567"));
     }
 
     @Test
@@ -191,7 +189,7 @@ class SubtitleProviderTest {
     }
 
     @Test
-    void fetchSubtitle_whenDownloadFails_returnsEmpty() throws DownloadQuotaExceededException {
+    void fetchSubtitle_whenDownloadFails_throwsSoItIsRetried() {
         when(openSubtitlesConfig.isEnabled()).thenReturn(true);
         when(openSubtitlesConfig.getApiKey()).thenReturn("test-api-key");
         when(authManager.hasDownloadsRemaining()).thenReturn(true);
@@ -207,13 +205,11 @@ class SubtitleProviderTest {
         when(openSubtitlesApi.download(anyString(), anyString(), any()))
                 .thenReturn(downloadResponse);
 
-        Optional<SubtitleResult> result = subtitleProvider.fetchSubtitle("tt1234567");
-
-        assertTrue(result.isEmpty());
+        assertThrows(IllegalStateException.class, () -> subtitleProvider.fetchSubtitle("tt1234567"));
     }
 
     @Test
-    void fetchSubtitle_whenContentFetchFails_returnsEmpty() throws DownloadQuotaExceededException {
+    void fetchSubtitle_whenContentFetchFails_throwsSoItIsRetried() {
         when(openSubtitlesConfig.isEnabled()).thenReturn(true);
         when(openSubtitlesConfig.getApiKey()).thenReturn("test-api-key");
         when(authManager.hasDownloadsRemaining()).thenReturn(true);
@@ -235,9 +231,7 @@ class SubtitleProviderTest {
         when(invocationBuilder.get()).thenReturn(response);
         when(response.getStatus()).thenReturn(404);
 
-        Optional<SubtitleResult> result = subtitleProvider.fetchSubtitle("tt1234567");
-
-        assertTrue(result.isEmpty());
+        assertThrows(IllegalStateException.class, () -> subtitleProvider.fetchSubtitle("tt1234567"));
     }
 
     @Test

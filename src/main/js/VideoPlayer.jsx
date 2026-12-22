@@ -125,19 +125,15 @@ export function VideoPlayer() {
                 parentId: parentId,
                 page: 0,
                 pageSize: 100,
-                order: 'title',
+                type: 'EPISODES',
                 client: 'WEBAPP'
             })
         })
         .then(response => response.json())
         .then(episodes => {
-            // Find the current episode index and get the next one
-            const currentIndex = episodes.findIndex(ep => ep.mediaFileId === mediaId);
-            if (currentIndex >= 0 && currentIndex < episodes.length - 1) {
-                setNextEpisode(episodes[currentIndex + 1]);
-            } else {
-                setNextEpisode(null);
-            }
+            // Sorted by episode number. Compare numbers instead of taking the next item: an episode can be
+            // in the library twice (e.g. as .mkv and .mp4).
+            setNextEpisode(episodes.find(ep => Number(ep.media?.number) > Number(episodeNumber)) ?? null);
         })
         .catch(err => {
             console.error('Failed to fetch next episode:', err);

@@ -34,6 +34,7 @@ import static com.github.rahmnathan.localmovie.web.filter.LoggingFilter.X_CORREL
 @AllArgsConstructor
 public class SubtitleJobService {
     private static final int MAX_RETRY_COUNT = 3;
+    private static final int NOT_FOUND_RETRY_DAYS = 30;
 
     private final SubtitleJobRepository subtitleJobRepository;
     private final MediaSubtitleRepository subtitleRepository;
@@ -384,6 +385,13 @@ public class SubtitleJobService {
 
         if (hasSubtitle && !force) {
             log.debug("Subtitle already exists for MediaFile: {}", mediaFile.getMediaFileId());
+            return false;
+        }
+
+        // By IMDb ID, so a title that was matched to another one is searched right away
+        if (!force && subtitleJobRepository.existsByMediaFileIdAndImdbIdAndStatusAndUpdatedAfter(
+                mediaFile.getId(), imdbId, SubtitleJobStatus.NOT_FOUND, LocalDateTime.now().minusDays(NOT_FOUND_RETRY_DAYS))) {
+            log.debug("No subtitle was found recently for MediaFile: {}", mediaFile.getMediaFileId());
             return false;
         }
 

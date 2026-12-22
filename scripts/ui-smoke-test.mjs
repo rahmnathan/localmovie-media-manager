@@ -40,9 +40,18 @@ const season = item('season-1', 'SEASON', 'SEASON', 'Smoke Season', {
     parent: { mediaFileId: 'series-1', mediaFileType: 'SERIES', title: 'Smoke Series' }
 });
 const recommended = item('movie-3', 'MOVIE', 'MOVIE', 'Recommended Movie');
-const library = [movie, watched, series, season, recommended];
+// Served in this order, with two copies of episode 2: the player has to go by episode number.
+const episodes = [[1, 'a'], [2, 'a'], [2, 'b'], [10, 'a']].map(([number, copy]) =>
+    item(`episode-${number}${copy}`, 'EPISODE', 'EPISODE', `Smoke Episode ${number}`, {
+        media: { number }, parent: { mediaFileId: 'season-1', mediaFileType: 'SEASON', title: 'Smoke Season' }
+    }));
+const library = [movie, watched, series, season, recommended, ...episodes];
 
-const listFor = ({ type, q }) => {
+const listFor = ({ type, q, parentId }) => {
+    if (parentId === 'season-1') {
+        // Like the server: by number for type EPISODES, otherwise by file name ("Episode 10" before "Episode 2")
+        return type?.toUpperCase() === 'EPISODES' ? episodes : episodes.toSorted((a, b) => a.fileName.localeCompare(b.fileName));
+    }
     const items = { MOVIES: [movie, watched], SERIES: [series], SEASONS: [season], FAVORITES: [movie], HISTORY: [watched] }[
         type?.toUpperCase()] ?? [];
     return q ? items.filter(i => i.media.title.toLowerCase().includes(q.toLowerCase())) : items;
@@ -159,6 +168,21 @@ const checks = {
         await page.waitForURL('**/play/movie-1');
         await page.locator('.video-player video').waitFor({ state: 'attached' });
         await streamRequested;
+    },
+    'autoplay offers the next episode by number': async page => {
+        for (const [current, next] of [['1a', 'E2 - '], ['2a', 'E10 - ']]) {
+            const seasonLoaded = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/localmovie/v1/media'));
+            await page.goto(`${baseUrl}/play/episode-${current}`);
+            await seasonLoaded;
+            await page.locator('.video-player video').waitFor({ state: 'attached' });
+            const title = page.locator('.next-episode-title');
+            // The player starts listening for the end of the video shortly after it appears
+            for (let i = 0; i < 20 && !await title.isVisible(); i++) {
+                await page.locator('.video-player video').dispatchEvent('ended');
+                await page.waitForTimeout(100);
+            }
+            assert.match(await title.textContent(), new RegExp(next));
+        }
     },
     'player opens from a direct link': async page => {
         await page.goto(`${baseUrl}/play/movie-1`);

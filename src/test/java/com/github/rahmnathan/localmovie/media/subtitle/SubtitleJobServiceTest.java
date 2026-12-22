@@ -554,6 +554,19 @@ class SubtitleJobServiceTest {
     }
 
     @Test
+    void queueSubtitleFetch_skipsRecentlyNotFoundUnlessForced() {
+        when(openSubtitlesConfig.isEnabled()).thenReturn(true);
+        MediaFile mediaFile = mock(MediaFile.class);
+        when(mediaFile.getId()).thenReturn(1L);
+        when(subtitleJobRepository.existsByMediaFileIdAndImdbIdAndStatusAndUpdatedAfter(
+                eq(1L), eq("tt1234567"), eq(SubtitleJobStatus.NOT_FOUND), any())).thenReturn(true);
+
+        assertFalse(subtitleJobService.queueSubtitleFetch(mediaFile, "tt1234567", false));
+        assertTrue(subtitleJobService.queueSubtitleFetch(mediaFile, "tt7654321", false));
+        assertTrue(subtitleJobService.queueSubtitleFetch(mediaFile, "tt1234567", true));
+    }
+
+    @Test
     void queueSubtitleFetch_createsJob() {
         when(openSubtitlesConfig.isEnabled()).thenReturn(true);
 
