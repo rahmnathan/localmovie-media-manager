@@ -8,6 +8,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 
 @Slf4j
@@ -15,6 +17,7 @@ import java.io.File;
 @Builder
 public class MediaPath {
     public static final String MEDIA_ROOT_FOLDER = "LocalMedia" + File.separator;
+    private static final int MAX_JOB_ID_LENGTH = 63;
     public static final String MOVIES_FOLDER = "Movies" + File.separator;
     public static final String SERIES_FOLDER = "Series" + File.separator;
 
@@ -35,8 +38,18 @@ public class MediaPath {
     private final Integer seasonNumber;
     private final Integer episodeNumber;
 
+    /**
+     * Identifies the conversion job. Used as a Kubernetes label value, which is limited to 63 characters: longer
+     * paths are cut and end with a hash of the full path to stay unique.
+     */
     public String asJobId() {
-        return relativePath.replaceAll("[^A-Za-z0-9]", "-");
+        String jobId = relativePath.replaceAll("[^A-Za-z0-9]", "-");
+        if (jobId.length() <= MAX_JOB_ID_LENGTH) {
+            return jobId;
+        }
+
+        String hash = UUID.nameUUIDFromBytes(relativePath.getBytes(StandardCharsets.UTF_8)).toString().substring(24);
+        return jobId.substring(0, MAX_JOB_ID_LENGTH - hash.length() - 1) + "-" + hash;
     }
 
     @Override

@@ -25,6 +25,10 @@ public class MediaService {
             return loadMediaFromProvider(path);
         } catch (MediaProviderException | InvalidMediaException e){
             return new Media(path.getTitle());
+        } catch (RuntimeException e) {
+            // e.g. OMDb is down or returns invalid JSON. MediaMetadataRetryService fills the metadata in later.
+            log.warn("Metadata lookup failed for path: {}", path, e);
+            return new Media(path.getTitle());
         }
     }
 

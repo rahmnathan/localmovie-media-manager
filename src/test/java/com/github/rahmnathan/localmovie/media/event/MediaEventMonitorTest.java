@@ -17,6 +17,7 @@ import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardWatchEventKinds;
+import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.locks.Lock;
@@ -51,6 +52,7 @@ class MediaEventMonitorTest {
         when(lock.tryLock()).thenReturn(true);
 
         mediaEventMonitor = new MediaEventMonitor(mediaJobRepository, eventService, serviceConfig, lockRegistry);
+        mediaEventMonitor.setWriteCheckInterval(Duration.ofMillis(50));
     }
 
     @Test
@@ -96,6 +98,36 @@ class MediaEventMonitorTest {
         verify(mediaJobRepository).save(mediaJobCaptor.capture());
         assertEquals(readdedFile.toString(), mediaJobCaptor.getValue().getInputFile());
         assertEquals(readdedFile.toString().replace(".mp4", ".mkv"), mediaJobCaptor.getValue().getOutputFile());
+    }
+
+    @Test
+    void directoryModified_keepsExistingCopyUntilConversionReplacesIt(@TempDir Path tempDir) throws Exception {
+        Path existingCopy = Files.writeString(mediaFile(tempDir, "Upgrade.mp4"), "current copy");
+        Path newFile = Files.writeString(mediaFile(tempDir, "Upgrade.mkv"), "new copy");
+
+        mediaEventMonitor.directoryModified(StandardWatchEventKinds.ENTRY_CREATE, newFile.toFile());
+
+        verify(mediaJobRepository).save(any());
+        assertEquals("current copy", Files.readString(existingCopy));
+    }
+
+    @Test
+    void directoryModified_doesNotConvertMovedFile(@TempDir Path tempDir) throws Exception {
+        Path movedFile = Files.writeString(mediaFile(tempDir, "Moved.mp4"), "media");
+        when(eventService.relocateIfMoved(any())).thenReturn(true);
+
+        mediaEventMonitor.directoryModified(StandardWatchEventKinds.ENTRY_CREATE, movedFile.toFile());
+
+        verify(mediaJobRepository, never()).save(any());
+        verify(eventService, never()).handleCreateEvent(any());
+    }
+
+    @Test
+    void directoryModified_ignoresFileThatDisappeared(@TempDir Path tempDir) throws Exception {
+        mediaEventMonitor.directoryModified(StandardWatchEventKinds.ENTRY_CREATE, mediaFile(tempDir, "Gone.mp4").toFile());
+
+        verify(mediaJobRepository, never()).save(any());
+        verify(eventService, never()).handleCreateEvent(any());
     }
 
     private Path mediaFile(Path tempDir, String fileName) throws Exception {

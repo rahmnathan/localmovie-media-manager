@@ -15,6 +15,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.Closeable;
+import java.util.Locale;
+import java.util.Optional;
 
 @Component
 public class MediaProvider implements Closeable {
@@ -113,6 +115,25 @@ public class MediaProvider implements Closeable {
             throw new MediaProviderException("OMDb lookup failed for " + imdbId + ": " + error);
         }
         return response.getRuntimeMinutes();
+    }
+
+    /**
+     * Original language of a movie or series as an English name (e.g. "Spanish"), used to pick the audio track.
+     * Empty when unknown: a failed lookup must never stop a conversion.
+     */
+    public Optional<String> getOriginalLanguage(String title, String year, MediaType mediaType) {
+        try {
+            OmdbResponse response = omdbApi.getMedia(title, year, mediaType.name().toLowerCase(Locale.ROOT), serviceConfig.getOmdb().getApiKey());
+            if (response == null || !response.isSuccess() || response.getLanguage() == null) {
+                return Optional.empty();
+            }
+            String language = response.getLanguage().split(",")[0].trim();
+            return language.isEmpty() || language.equalsIgnoreCase("N/A") || language.equalsIgnoreCase("None")
+                    ? Optional.empty() : Optional.of(language);
+        } catch (RuntimeException e) {
+            logger.warn("Could not look up the original language of {}: {}", title, e.getMessage());
+            return Optional.empty();
+        }
     }
 
     private static boolean hasCause(Throwable e, Class<? extends Throwable> type) {

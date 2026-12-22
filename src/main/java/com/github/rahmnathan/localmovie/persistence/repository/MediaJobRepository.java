@@ -12,6 +12,7 @@ public interface MediaJobRepository extends CrudRepository<MediaJob, Long> {
     int countAllByStatus(String status);
     List<MediaJob> findAllByStatusOrderByCreatedAsc(String status);
     List<MediaJob> findAllByOutputFile(String outputFile);
+    List<MediaJob> findAllByInputFileOrOutputFile(String inputFile, String outputFile);
     boolean existsByOutputFileAndStatusIn(String outputFile, Set<String> statuses);
     boolean existsByInputFileAndStatusIn(String inputFile, Set<String> statuses);
 }

@@ -94,7 +94,8 @@ public class DirectoryMonitorListener implements FileAlterationListener {
             try {
                 observer.directoryModified(event, file);
             } catch (Exception e) {
-                throw new RuntimeException(e);
+                // Nobody looks at the future, so this is the only place a failure can be reported.
+                logger.error("Failed to handle media event {} at path {}", event, file, e);
             }
         }));
     }

@@ -37,39 +37,44 @@ public class KubernetesService {
     private static final Pattern FFMPEG_STATS_TIME_PATTERN = Pattern.compile("time=(\\d{2}:\\d{2}:\\d{2}(?:\\.\\d+)?)");
     private static final Pattern FFMPEG_SPEED_PATTERN = Pattern.compile("(?m)(?:^|\\s)speed=\\s*([0-9.]+)x");
 
+    /** Status of the conversion's Kubernetes job, or empty when there is no such job. */
     public Optional<MediaJobStatus> getJobStatus(String jobId) throws IOException {
-        Optional<JobStatus> jobStatusOptional = kubernetesClient.batch().v1().jobs().inNamespace(getNamespace())
+        return kubernetesClient.batch().v1().jobs().inNamespace(getNamespace())
                 .withLabel(JOB_ID_LABEL, jobId).list().getItems()
                 .stream()
                 .findFirst()
-                .map(Job::getStatus);
+                .map(job -> toStatus(job.getStatus()));
+    }
 
-        if (jobStatusOptional.isPresent()) {
-
-            JobStatus jobStatus = jobStatusOptional.get();
-
-            if (jobStatus.getSucceeded() != null && jobStatus.getSucceeded() > 0) {
-                return Optional.of(MediaJobStatus.SUCCEEDED);
-            } else if (jobStatus.getFailed() != null && jobStatus.getFailed() > 0) {
-                return Optional.of(MediaJobStatus.FAILED);
-            } else if (jobStatus.getActive() != null && jobStatus.getActive() > 0) {
-                return Optional.of(MediaJobStatus.RUNNING);
-            }
+    /**
+     * Only the Failed condition means the job is over. A failed pod alone doesn't: Kubernetes starts another one
+     * until the backoff limit is reached.
+     */
+    static MediaJobStatus toStatus(JobStatus status) {
+        if (status == null) {
+            return MediaJobStatus.RUNNING;
         }
+        if (hasCondition(status, "Complete") || (status.getSucceeded() != null && status.getSucceeded() > 0)) {
+            return MediaJobStatus.SUCCEEDED;
+        }
+        return hasCondition(status, "Failed") ? MediaJobStatus.FAILED : MediaJobStatus.RUNNING;
+    }
 
-        return Optional.empty();
+    private static boolean hasCondition(JobStatus status, String type) {
+        return status.getConditions() != null && status.getConditions().stream()
+                .anyMatch(condition -> type.equals(condition.getType()) && "True".equals(condition.getStatus()));
     }
 
     public void deleteJob(String jobId) throws IOException {
-        Optional<Job> jobOptional = kubernetesClient.batch().v1().jobs()
+        List<Job> jobs = kubernetesClient.batch().v1().jobs()
                 .inNamespace(getNamespace())
-                .withLabel(JOB_ID_LABEL, jobId).list().getItems().stream()
-                .findAny();
+                .withLabel(JOB_ID_LABEL, jobId).list().getItems();
 
-        if(jobOptional.isPresent()) {
-            kubernetesClient.batch().v1().jobs().inNamespace(getNamespace()).resource(jobOptional.get()).delete();
-        } else {
+        if (jobs.isEmpty()) {
             log.warn("No kubernetes job found for jobId: {}", jobId);
+        }
+        for (Job job : jobs) {
+            kubernetesClient.batch().v1().jobs().inNamespace(getNamespace()).resource(job).delete();
         }
     }
 

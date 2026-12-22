@@ -22,6 +22,8 @@ import java.util.Optional;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -54,8 +56,9 @@ class MediaJobServiceTest extends BaseIntegrationTest {
 
     @Test
     void testLaunchQueuedJob() throws Exception {
+        Path inputFile = Files.createTempFile("localmovies-test-input-file", ".mkv");
         MediaJob mediaJob = MediaJob.builder()
-                .inputFile("input-path")
+                .inputFile(inputFile.toString())
                 .outputFile("output-path")
                 .jobId("job-id")
                 .status(MediaJobStatus.QUEUED.name())
@@ -66,7 +69,7 @@ class MediaJobServiceTest extends BaseIntegrationTest {
         mediaJobService.scanQueuedJobs();
 
         ArgumentCaptor<File> outputCaptor = ArgumentCaptor.forClass(File.class);
-        verify(ffmpegVideoConverter).launchVideoConverter(any(), outputCaptor.capture());
+        verify(ffmpegVideoConverter).launchVideoConverter(eq("job-id"), any(), outputCaptor.capture(), anyList());
         assertEquals("output-path.partial~", outputCaptor.getValue().getPath());
     }
 
@@ -75,14 +78,14 @@ class MediaJobServiceTest extends BaseIntegrationTest {
         Path finalOutputFile = Files.createTempFile("localmovies-existing-output", ".mp4");
         Files.writeString(finalOutputFile, "existing");
         MediaJob mediaJob = MediaJob.builder()
-                .inputFile("input-path")
+                .inputFile(Files.createTempFile("localmovies-test-input-file", ".mkv").toString())
                 .outputFile(finalOutputFile.toString())
                 .jobId("failed-launch-job")
                                 .status(MediaJobStatus.QUEUED.name())
                 .build();
         jobRepository.save(mediaJob);
         doThrow(new IOException("Could not find localmovies pod"))
-                .when(ffmpegVideoConverter).launchVideoConverter(any(), any());
+                .when(ffmpegVideoConverter).launchVideoConverter(eq("failed-launch-job"), any(), any(), anyList());
 
         mediaJobService.scanQueuedJobs();
 

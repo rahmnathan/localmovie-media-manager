@@ -38,6 +38,10 @@ public class OmdbResponse {
     @JsonProperty("Actors")
     private String actors;
 
+    /** Comma-separated English names, original language first, e.g. "Spanish, English". */
+    @JsonProperty("Language")
+    private String language;
+
     @JsonProperty("Poster")
     private String poster;
 

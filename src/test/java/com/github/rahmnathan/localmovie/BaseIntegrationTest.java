@@ -15,17 +15,22 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @Testcontainers
 public abstract class BaseIntegrationTest {
 
+    /** Set to use a running database (user and password "test") instead of a container, e.g. where Docker can't publish ports. */
+    private static final String EXTERNAL_DATABASE_URL = System.getenv("TEST_DATABASE_URL");
+
     static final PostgreSQLContainer postgres;
 
     static {
         postgres = new PostgreSQLContainer("postgres:18-alpine")
                 .withReuse(true);
-        postgres.start();
+        if (EXTERNAL_DATABASE_URL == null) {
+            postgres.start();
+        }
     }
 
     @DynamicPropertySource
     static void configureProperties(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", postgres::getJdbcUrl);
+        registry.add("spring.datasource.url", () -> EXTERNAL_DATABASE_URL != null ? EXTERNAL_DATABASE_URL : postgres.getJdbcUrl());
         registry.add("spring.datasource.username", postgres::getUsername);
         registry.add("spring.datasource.password", postgres::getPassword);
     }

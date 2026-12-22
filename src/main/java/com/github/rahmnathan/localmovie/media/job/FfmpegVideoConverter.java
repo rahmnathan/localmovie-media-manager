@@ -1,6 +1,5 @@
 package com.github.rahmnathan.localmovie.media.job;
 
-import com.github.rahmnathan.localmovie.data.MediaPath;
 import io.fabric8.kubernetes.api.model.*;
 import io.fabric8.kubernetes.api.model.batch.v1.Job;
 import io.fabric8.kubernetes.api.model.batch.v1.JobBuilder;
@@ -11,6 +10,9 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.*;
@@ -22,6 +24,9 @@ import java.util.*;
  * - Video: H.264 High Profile Level 4.1 (compatible with all Chromecast generations)
  * - Audio: AAC stereo with loudnorm filter for consistent volume levels
  * - Container: MP4 with faststart for streaming
+ *
+ * The work is done by conversion/convert.sh, which also picks the audio track and checks the output: the job only
+ * succeeds when the output is complete, so the original can be deleted afterwards.
  */
 @Slf4j
 @Component
@@ -29,10 +34,19 @@ import java.util.*;
 public class FfmpegVideoConverter {
 
     private static final String JOB_ID_LABEL = "jobId";
+    // 9.1-cli-ls95. Pinned: convert.sh was tested against this build.
+    private static final String FFMPEG_IMAGE = "linuxserver/ffmpeg@sha256:b29672f46e7000720b90989f317688b01e815c395ebc1c1e82ebcecc95defa61";
+    // Leftovers are removed by Kubernetes; long enough to survive the app being down for a while.
+    private static final int JOB_TTL_SECONDS = 3 * 24 * 3600;
+    private static final int OUTPUT_REJECTED_EXIT_CODE = 65; // see convert.sh
+    private static final String CONVERT_SCRIPT = loadScript();
 
     private final KubernetesClient kubernetesClient;
 
-    public void launchVideoConverter(File inputFile, File outputFile) throws IOException {
+    /**
+     * @param audioLanguages preferred audio language codes, best first
+     */
+    public void launchVideoConverter(String jobId, File inputFile, File outputFile, List<String> audioLanguages) throws IOException {
         String namespace = getNamespace();
 
         Optional<Pod> localmoviesPodOptional = kubernetesClient.pods().inNamespace(namespace).list().getItems().stream()
@@ -46,38 +60,6 @@ public class FfmpegVideoConverter {
         String podName = "ffmpeg-" + UUID.randomUUID();
 
         log.info("Creating FFmpeg job with name: {}", podName);
-
-        // FFmpeg arguments for Chromecast-compatible output with loudness normalization
-        // Video: H.264 High Profile Level 4.1 (works on ALL Chromecasts)
-        // Audio: AAC stereo with EBU R128 loudness normalization
-        List<String> args = List.of(
-                "-nostats",
-                "-stats_period", "30",
-                "-progress", "pipe:1",
-                "-i", inputFile.getAbsolutePath(),
-                // Video encoding - H.264 High Profile Level 4.1 for maximum compatibility
-                "-c:v", "libx264",
-                "-profile:v", "high",
-                "-level:v", "4.1",
-                "-pix_fmt", "yuv420p",
-                "-crf", "18",
-                "-preset", "medium",
-                // Audio encoding with loudness normalization
-                // loudnorm: EBU R128 standard for broadcast loudness
-                // I=-16: Target integrated loudness (-16 LUFS, good for streaming)
-                // TP=-1.5: True peak limit to prevent clipping
-                // LRA=7: Loudness range - lower value = more compression of dynamic range
-                "-c:a", "aac",
-                "-b:a", "192k",
-                "-ac", "2",
-                "-af", "loudnorm=I=-16:TP=-1.5:LRA=7",
-                // Container options
-                "-movflags", "+faststart",
-                "-f", "mp4",
-                // Overwrite output file if exists
-                "-y",
-                outputFile.getAbsolutePath()
-        );
 
         List<Volume> volumes = localmoviesPodOptional.get().getSpec().getVolumes().stream()
                 .filter(volume -> volume.getName().startsWith("media"))
@@ -105,17 +87,27 @@ public class FfmpegVideoConverter {
                     .withName(podName)
                     .withLabels(Map.of(
                             "app", "ffmpeg",
-                            JOB_ID_LABEL, transformPath(inputFile.getAbsolutePath()))
+                            JOB_ID_LABEL, jobId)
                     )
                 .endMetadata()
                 .withNewSpec()
                     .withBackoffLimit(1)
+                    // Converting again would give the same output, hours later
+                    .withNewPodFailurePolicy()
+                        .addNewRule()
+                            .withAction("FailJob")
+                            .withNewOnExitCodes().withOperator("In").withValues(OUTPUT_REJECTED_EXIT_CODE).endOnExitCodes()
+                        .endRule()
+                    .endPodFailurePolicy()
+                    .withTtlSecondsAfterFinished(JOB_TTL_SECONDS)
                     .withNewTemplate()
                         .withNewSpec()
                             .addNewContainer()
                                 .withName(podName)
-                                .withImage("linuxserver/ffmpeg:latest")
-                                .withArgs(args)
+                                .withImage(FFMPEG_IMAGE)
+                                .withImagePullPolicy("IfNotPresent")
+                                .withCommand("bash", "-c", CONVERT_SCRIPT, "convert.sh")
+                                .withArgs(inputFile.getAbsolutePath(), outputFile.getAbsolutePath(), String.join(",", audioLanguages))
                                 .withVolumeMounts(volumeMounts)
                                 .withResources(resources)
                             .endContainer()
@@ -145,7 +137,11 @@ public class FfmpegVideoConverter {
         return pod.getMetadata().getLabels().get(label);
     }
 
-    private String transformPath(String path) {
-        return path.split(MediaPath.MEDIA_ROOT_FOLDER)[1].replaceAll("[^A-Za-z0-9]", "-");
+    private static String loadScript() {
+        try (InputStream script = FfmpegVideoConverter.class.getResourceAsStream("/conversion/convert.sh")) {
+            return new String(Objects.requireNonNull(script).readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 }

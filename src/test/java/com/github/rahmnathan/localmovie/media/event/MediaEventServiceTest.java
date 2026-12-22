@@ -38,10 +38,22 @@ class MediaEventServiceTest extends BaseIntegrationTest {
 
     @Test
     void handleDeleteEventTest() throws InvalidMediaException {
-        assertTrue(mediaPersistenceService.getMediaFileByPath(MediaPath.parse("Movies/300.mkv")).isPresent());
+        MediaPath path = MediaPath.parse("/home/test/LocalMedia/Movies/Deleted Movie.mkv");
+        mediaEventService.handleCreateEvent(path);
+        assertTrue(mediaPersistenceService.getMediaFileByPath(path).isPresent());
+
+        mediaEventService.handleDeleteEvent(path);
+
+        assertFalse(mediaPersistenceService.getMediaFileByPath(path).isPresent());
+    }
+
+    @Test
+    void handleDeleteEvent_keepsTitleThatIsStillOnAnotherDisk() throws InvalidMediaException {
+        MediaPath path = MediaPath.parse("src/test/resources/LocalMedia/Movies/300.mkv");
+        mediaEventService.handleCreateEvent(path);
 
         mediaEventService.handleDeleteEvent(MediaPath.parse("/home/test/LocalMedia/Movies/300.mkv"));
 
-        assertFalse(mediaPersistenceService.getMediaFileByPath(MediaPath.parse("Movies/300.mkv")).isPresent());
+        assertTrue(mediaPersistenceService.getMediaFileByPath(path).isPresent());
     }
 }

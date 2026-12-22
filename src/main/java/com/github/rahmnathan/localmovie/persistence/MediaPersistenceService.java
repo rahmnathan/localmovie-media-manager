@@ -51,6 +51,21 @@ public class MediaPersistenceService {
         return fileRepository.save(mediaFile);
     }
 
+    /**
+     * Points an existing library entry at another file (moved to another disk, or converted to another extension),
+     * keeping its metadata, watch history and favorites.
+     */
+    @Transactional
+    public void relocate(String currentPath, MediaPath target) {
+        MediaFile mediaFile = fileRepository.findByPath(currentPath).orElseThrow();
+        log.info("Updating file location: {} -> {}", mediaFile.getAbsolutePath(), target.getAbsolutePath());
+        mediaFile.setPath(target.getRelativePath());
+        mediaFile.setFileName(new File(target.getRelativePath()).getName());
+        mediaFile.setAbsolutePath(target.getAbsolutePath());
+        // Events are deleted by path together with the media file they belong to, so they have to follow it.
+        eventRepository.updateRelativePath(mediaFile, target.getRelativePath());
+    }
+
     @Transactional
     public void saveEvent(MediaFileEvent event) {
         eventRepository.save(event);

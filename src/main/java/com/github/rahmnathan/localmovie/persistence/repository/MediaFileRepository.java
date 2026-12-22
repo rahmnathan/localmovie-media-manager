@@ -19,6 +19,15 @@ public interface MediaFileRepository extends CrudRepository<MediaFile, String> {
     void deleteByPathStartingWith(String pathPrefix);
     Optional<MediaFile> findByMediaFileId(String id);
 
+    interface Location {
+        String getPath();
+        String getAbsolutePath();
+        Boolean getStreamable();
+    }
+
+    @Query("SELECT mf.path AS path, mf.absolutePath AS absolutePath, mf.streamable AS streamable FROM MediaFile mf")
+    List<Location> findAllLocations();
+
     @Query(value = "select m1 from MediaFile m1 " +
             "left join m1.mediaViews mv " +
             "left join mv.mediaUser mu on mu.userId = :userId " +

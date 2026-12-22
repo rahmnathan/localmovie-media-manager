@@ -1,5 +1,7 @@
 package com.github.rahmnathan.localmovie.media.job;
 
+import com.github.rahmnathan.localmovie.data.MediaJobStatus;
+import io.fabric8.kubernetes.api.model.batch.v1.JobStatusBuilder;
 import io.fabric8.kubernetes.client.KubernetesClient;
 import org.junit.jupiter.api.Test;
 
@@ -12,6 +14,18 @@ import static org.mockito.Mockito.mock;
 class KubernetesServiceTest {
 
     private final KubernetesService kubernetesService = new KubernetesService(mock(KubernetesClient.class));
+
+    @Test
+    void failedPodIsNotAFailedJobWhileKubernetesRetries() {
+        assertThat(KubernetesService.toStatus(new JobStatusBuilder().withFailed(1).withActive(1).build()))
+                .isEqualTo(MediaJobStatus.RUNNING);
+        assertThat(KubernetesService.toStatus(new JobStatusBuilder().withFailed(2)
+                .addNewCondition().withType("Failed").withStatus("True").endCondition().build()))
+                .isEqualTo(MediaJobStatus.FAILED);
+        assertThat(KubernetesService.toStatus(new JobStatusBuilder().withFailed(1).withSucceeded(1).build()))
+                .isEqualTo(MediaJobStatus.SUCCEEDED);
+        assertThat(KubernetesService.toStatus(null)).isEqualTo(MediaJobStatus.RUNNING);
+    }
 
     @Test
     void parsesFfmpegProgressEta() {
