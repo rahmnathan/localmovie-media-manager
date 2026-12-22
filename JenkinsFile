@@ -111,7 +111,7 @@ spec:
 
                     buildInfo = Artifactory.newBuildInfo()
 
-                    rtMaven.run pom: 'pom.xml', goals: "install -DskipTests ${SKIP_WEB_UI_BUILD}", buildInfo: buildInfo
+                    rtMaven.run pom: 'pom.xml', goals: 'install -DskipTests ' + env.SKIP_WEB_UI_BUILD, buildInfo: buildInfo
                 }
             }
         }
