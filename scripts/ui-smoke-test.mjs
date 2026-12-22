@@ -40,19 +40,15 @@ const season = item('season-1', 'SEASON', 'SEASON', 'Smoke Season', {
     parent: { mediaFileId: 'series-1', mediaFileType: 'SERIES', title: 'Smoke Series' }
 });
 const recommended = item('movie-3', 'MOVIE', 'MOVIE', 'Recommended Movie');
-// Served in this order, with two copies of episode 2: the player has to go by episode number.
-const episodes = [[1, 'a'], [2, 'a'], [2, 'b'], [10, 'a']].map(([number, copy]) =>
-    item(`episode-${number}${copy}`, 'EPISODE', 'EPISODE', `Smoke Episode ${number}`, {
-        media: { number }, parent: { mediaFileId: 'season-1', mediaFileType: 'SEASON', title: 'Smoke Season' }
-    }));
+const episode = (id, number, season) => item(id, 'EPISODE', 'EPISODE', `Smoke Episode ${id}`, {
+    media: { number }, parent: { mediaFileId: `season-${season}`, mediaFileType: 'SEASON', number: season, title: 'Smoke Season',
+        parent: { mediaFileId: 'series-1', mediaFileType: 'SERIES', title: 'Smoke Series' } }
+});
+const episodes = [episode('episode-1', 1, 1), episode('episode-2', 2, 1), episode('episode-3', 1, 2)];
 const library = [movie, watched, series, season, recommended, ...episodes];
 
-const listFor = ({ type, q, parentId }) => {
-    if (parentId === 'season-1') {
-        // Like the server: by number for type EPISODES, otherwise by file name ("Episode 10" before "Episode 2")
-        return type?.toUpperCase() === 'EPISODES' ? episodes : episodes.toSorted((a, b) => a.fileName.localeCompare(b.fileName));
-    }
-    const items = { MOVIES: [movie, watched], SERIES: [series], SEASONS: [season], FAVORITES: [movie], HISTORY: [watched] }[
+const listFor = ({ type, q }) => {
+    const items = { MOVIES: [movie, watched], SERIES: [series], SEASONS: [season], FAVORITES: [movie], HISTORY: [watched, episodes[1]] }[
         type?.toUpperCase()] ?? [];
     return q ? items.filter(i => i.media.title.toLowerCase().includes(q.toLowerCase())) : items;
 };
@@ -91,6 +87,10 @@ async function handle(request, response) {
     const found = library.find(i => i.mediaFileId === id);
     if (request.method === 'GET' && found) {
         if (!action) return json(found);
+        if (action === '/next') {
+            const next = episodes[episodes.indexOf(found) + 1];
+            return next ? json(next) : response.writeHead(204).end();
+        }
         if (action === '/poster') return file(path.join(staticDir, 'noPicture.gif'));
         if (action === '/url/signed') {
             return json({
@@ -146,8 +146,18 @@ const checks = {
         await visible(card(page, 'Smoke Movie'));
         await category(page, 'Show viewing history');
         await visible(page.locator('.history-card', { hasText: 'Watched Movie' }));
+        await visible(page.locator('.history-card', { hasText: 'Smoke Series' }).getByText('Up next'));
         await category(page, 'Show personalized recommendations');
         await visible(page.locator('.recommendation-card', { hasText: 'Recommended Movie' }));
+    },
+    'continue watching is up to date after playing': async page => {
+        await page.goto(`${baseUrl}/?type=history`);
+        await page.locator('.history-card', { hasText: 'Watched Movie' }).click();
+        await page.waitForURL('**/play/**');
+        const reloaded = page.waitForRequest(request => request.method() === 'POST' && request.postData()?.includes('istory'), { timeout: 5000 });
+        await page.goBack();
+        await reloaded;
+        await visible(page.locator('.history-card', { hasText: 'Watched Movie' }));
     },
     'recommendations open from a direct link': async page => {
         await page.goto(`${baseUrl}/?type=recommendations`);
@@ -169,20 +179,26 @@ const checks = {
         await page.locator('.video-player video').waitFor({ state: 'attached' });
         await streamRequested;
     },
-    'autoplay offers the next episode by number': async page => {
-        for (const [current, next] of [['1a', 'E2 - '], ['2a', 'E10 - ']]) {
-            const seasonLoaded = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/localmovie/v1/media'));
-            await page.goto(`${baseUrl}/play/episode-${current}`);
-            await seasonLoaded;
-            await page.locator('.video-player video').waitFor({ state: 'attached' });
-            const title = page.locator('.next-episode-title');
+    'autoplay offers the next episode': async page => {
+        const title = page.locator('.next-episode-title');
+        const finish = async id => {
+            const nextLoaded = page.waitForResponse(`${baseUrl}/localmovie/v1/media/${id}/next`);
+            await page.goto(`${baseUrl}/play/${id}`);
+            await nextLoaded;
+            const video = page.locator('.video-player video');
+            await video.waitFor({ state: 'attached' });
             // The player starts listening for the end of the video shortly after it appears
-            for (let i = 0; i < 20 && !await title.isVisible(); i++) {
-                await page.locator('.video-player video').dispatchEvent('ended');
+            for (let i = 0; i < 15 && !await title.isVisible(); i++) {
+                await video.dispatchEvent('ended');
                 await page.waitForTimeout(100);
             }
-            assert.match(await title.textContent(), new RegExp(next));
-        }
+        };
+        await finish('episode-1');
+        assert.match(await title.textContent(), /^E2 - /);
+        await finish('episode-2');
+        assert.match(await title.textContent(), /^S2 E1 - /, 'goes on with the next season');
+        await finish('episode-3');
+        assert.equal(await title.isVisible(), false, 'nothing after the last episode');
     },
     'player opens from a direct link': async page => {
         await page.goto(`${baseUrl}/play/movie-1`);

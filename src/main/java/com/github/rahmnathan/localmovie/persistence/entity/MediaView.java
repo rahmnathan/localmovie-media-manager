@@ -21,6 +21,10 @@ public class MediaView implements Serializable {
     @SequenceGenerator(name="media_view_sequence_generator", sequenceName="MEDIA_VIEW_SEQUENCE")
     private Long id;
 
+    /** Part of a title that counts as watched to the end; the rest is mostly credits. */
+    private static final double FINISHED_FRACTION = 0.9;
+    private static final double BARELY_STARTED_FRACTION = 0.05;
+
     private Double position;
     private Double duration;
 
@@ -31,6 +35,9 @@ public class MediaView implements Serializable {
 
     private LocalDateTime created;
     private LocalDateTime updated;
+
+    /** Removed from "Continue watching" until it is watched again. */
+    private boolean hidden;
 
     // Where this view was last watched from (overwritten on each position update)
     private String clientIp;
@@ -49,6 +56,25 @@ public class MediaView implements Serializable {
         this.mediaUser = mediaUser;
         this.position = position;
         this.duration = duration;
+    }
+
+    public boolean isFinished() {
+        return watchedFraction() >= FINISHED_FRACTION;
+    }
+
+    /** Opened and left again: says nothing about whether the user likes it. */
+    public boolean isBarelyStarted() {
+        double watched = watchedFraction();
+        return watched >= 0 && watched < BARELY_STARTED_FRACTION;
+    }
+
+    /** -1 when the length is unknown. */
+    private double watchedFraction() {
+        Double length = duration;
+        if ((length == null || length <= 0) && mediaFile.getMedia() != null && mediaFile.getMedia().getRuntimeMinutes() != null) {
+            length = mediaFile.getMedia().getRuntimeMinutes() * 60.0;
+        }
+        return position == null || length == null || length <= 0 ? -1 : position / length;
     }
 
     @PrePersist

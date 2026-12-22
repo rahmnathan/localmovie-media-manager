@@ -226,13 +226,16 @@ export function MainPage() {
     const playMedia = useCallback((selectedMedia, shouldResume = false) => {
         // Save scroll position before navigating
         sessionStorage.setItem('mediaListScrollPosition', window.scrollY.toString());
-        sessionStorage.setItem(LIST_STATE_CACHE_KEY, JSON.stringify({
-            search: window.location.search.substring(1),
-            media,
-            totalCount,
-            navigationPath,
-            navigationState
-        }));
+        // Playing something changes this list, so load it again afterwards
+        if (navigationState.type?.toUpperCase() !== HISTORY_TYPE) {
+            sessionStorage.setItem(LIST_STATE_CACHE_KEY, JSON.stringify({
+                search: window.location.search.substring(1),
+                media,
+                totalCount,
+                navigationPath,
+                navigationState
+            }));
+        }
         navigate("/play/" + selectedMedia.mediaFileId + (shouldResume ? "?resume=true" : ""));
     }, [navigate, media, totalCount, navigationPath, navigationState]);
 

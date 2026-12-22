@@ -110,31 +110,10 @@ export function VideoPlayer() {
             return;
         }
 
-        // Get the parent (season) to find the next episode
-        const parentId = mediaFile.parent?.mediaFileId;
-        if (!parentId) return;
-
-        // Fetch episodes in this season
-        fetch('/localmovie/v1/media', {
-            method: 'POST',
-            headers: {
-                'Accept': 'application/json',
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                parentId: parentId,
-                page: 0,
-                pageSize: 100,
-                type: 'EPISODES',
-                client: 'WEBAPP'
-            })
-        })
-        .then(response => response.json())
-        .then(episodes => {
-            // Sorted by episode number. Compare numbers instead of taking the next item: an episode can be
-            // in the library twice (e.g. as .mkv and .mp4).
-            setNextEpisode(episodes.find(ep => Number(ep.media?.number) > Number(episodeNumber)) ?? null);
-        })
+        // The server also looks in the next season; 204 when this was the last episode
+        fetch(`/localmovie/v1/media/${mediaId}/next`, { headers: { 'Accept': 'application/json' } })
+        .then(response => response.status === 200 ? response.json() : null)
+        .then(setNextEpisode)
         .catch(err => {
             console.error('Failed to fetch next episode:', err);
             setNextEpisode(null);
@@ -263,6 +242,8 @@ export function VideoPlayer() {
                                 <button className="next-episode-close" onClick={cancelNextEpisode}>✕</button>
                             </div>
                             <div className="next-episode-title">
+                                {nextEpisode.parent?.number && nextEpisode.parent.number !== mediaFile.parent?.number
+                                    ? `S${nextEpisode.parent.number} ` : ''}
                                 {nextEpisode.media?.number ? `E${nextEpisode.media.number} - ` : ''}
                                 {nextEpisode.media?.title || nextEpisode.fileName}
                             </div>

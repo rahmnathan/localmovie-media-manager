@@ -38,16 +38,18 @@ public interface MediaViewRepository extends JpaRepository<MediaView, Long> {
     List<MediaView> findByMediaFileIdsAndUserId(@Param("mediaFileIds") Collection<String> mediaFileIds,
                                                 @Param("userId") String userId);
 
-    @Query("SELECT COUNT(mv) FROM MediaView mv " +
-           "WHERE mv.mediaUser.userId = :userId " +
-           "AND mv.updated > :since")
-    long countRecentByUserId(@Param("userId") String userId, @Param("since") LocalDateTime since);
-
-    @Query("SELECT mv.mediaFile.mediaFileId FROM MediaView mv " +
+    /** Most recently watched first. */
+    @Query("SELECT mv FROM MediaView mv " +
+           "JOIN FETCH mv.mediaFile mf " +
+           "LEFT JOIN FETCH mf.media " +
            "WHERE mv.mediaUser.userId = :userId " +
            "AND mv.updated > :since " +
+           "AND mv.hidden = false " +
            "ORDER BY mv.updated DESC")
-    List<String> findRecentMediaFileIdsByUserId(@Param("userId") String userId,
-                                                 @Param("since") LocalDateTime since,
-                                                 org.springframework.data.domain.Pageable pageable);
+    List<MediaView> findVisibleByUserId(@Param("userId") String userId, @Param("since") LocalDateTime since);
+
+    @Modifying
+    @Query("UPDATE MediaView mv SET mv.hidden = true WHERE mv.mediaUser.userId = :userId AND mv.mediaFile.id IN (" +
+           "SELECT mf.id FROM MediaFile mf LEFT JOIN mf.parent p LEFT JOIN p.parent pp WHERE p.id = :seriesId OR pp.id = :seriesId)")
+    void hideSeries(@Param("seriesId") Long seriesId, @Param("userId") String userId);
 }

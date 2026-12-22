@@ -1,6 +1,7 @@
 package com.github.rahmnathan.localmovie.persistence.repository;
 
 import com.github.rahmnathan.localmovie.persistence.entity.MediaFile;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.CrudRepository;
@@ -49,28 +50,30 @@ public interface MediaFileRepository extends CrudRepository<MediaFile, String> {
            "ORDER BY mf.created DESC")
     List<MediaFile> findStreamableMediaFilesMissingImdbId(Pageable pageable);
 
-    @Query("SELECT COUNT(mf) FROM MediaFile mf " +
-           "JOIN mf.media m " +
-           "WHERE mf.mediaFileType IN (com.github.rahmnathan.localmovie.data.MediaFileType.MOVIE, " +
-           "                           com.github.rahmnathan.localmovie.data.MediaFileType.SERIES) " +
-           "AND mf.mediaFileId NOT IN :excludeIds " +
-           "AND m.title IS NOT NULL " +
-           "AND m.genre IS NOT NULL")
-    long countCandidatesForRecommendation(@Param("excludeIds") Set<String> excludeIds);
-
+    /** Every movie and series that can be compared to others. */
     @Query("SELECT mf FROM MediaFile mf " +
            "JOIN FETCH mf.media m " +
            "WHERE mf.mediaFileType IN (com.github.rahmnathan.localmovie.data.MediaFileType.MOVIE, " +
            "                           com.github.rahmnathan.localmovie.data.MediaFileType.SERIES) " +
-           "AND mf.mediaFileId NOT IN :excludeIds " +
            "AND m.title IS NOT NULL " +
            "AND m.genre IS NOT NULL " +
            "ORDER BY mf.id ASC")
-    List<MediaFile> findCandidatesForRecommendationPage(@Param("excludeIds") Set<String> excludeIds, Pageable pageable);
+    List<MediaFile> findAllForRecommendation();
 
     @Query("SELECT mf FROM MediaFile mf " +
-           "LEFT JOIN FETCH mf.media " +
-           "LEFT JOIN FETCH mf.parent " +
-           "WHERE mf.mediaFileId IN :mediaFileIds")
-    List<MediaFile> findByMediaFileIdInWithMediaAndParent(@Param("mediaFileIds") List<String> mediaFileIds);
+           "JOIN FETCH mf.media m " +
+           "WHERE mf.mediaFileType = com.github.rahmnathan.localmovie.data.MediaFileType.EPISODE " +
+           "AND mf.parent.id = :seasonId " +
+           "AND m.number > :number " +
+           "ORDER BY m.number, mf.fileName")
+    List<MediaFile> findEpisodesAfter(@Param("seasonId") Long seasonId, @Param("number") int number, Limit limit);
+
+    @Query("SELECT mf FROM MediaFile mf " +
+           "JOIN FETCH mf.media m " +
+           "WHERE mf.mediaFileType = com.github.rahmnathan.localmovie.data.MediaFileType.EPISODE " +
+           "AND mf.parent.parent.id = :seriesId " +
+           "AND mf.parent.media.number = :season " +
+           "AND m.number IS NOT NULL " +
+           "ORDER BY m.number, mf.fileName")
+    List<MediaFile> findEpisodesOfSeason(@Param("seriesId") Long seriesId, @Param("season") int season, Limit limit);
 }

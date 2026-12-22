@@ -36,6 +36,7 @@ public class MediaPersistenceService {
     private final MediaViewRepository mediaViewRepository;
     private final MediaFavoriteService mediaFavoriteService;
     private final SecurityUtils securityUtils;
+    private final EpisodeService episodeService;
 
     @PersistenceContext
     private EntityManager entityManager;
@@ -100,6 +101,12 @@ public class MediaPersistenceService {
 
         Map<String, MediaView> userViews = findCurrentUserViewsByMediaFileIds(List.of(id));
         return Optional.of(MediaFileTransformer.toMediaFileDto(mediaFile.get(), userViews.get(id)));
+    }
+
+    public Optional<MediaFileDto> getNextEpisode(String id) {
+        return fileRepository.findByMediaFileId(id)
+                .flatMap(episodeService::findNextEpisode)
+                .flatMap(next -> getMediaFileDtoById(next.getMediaFileId()));
     }
 
     public boolean existsByPath(String path) {
@@ -194,6 +201,10 @@ public class MediaPersistenceService {
         Map<String, MediaView> userViews = findCurrentUserViewsByMediaFileIds(
                 mediaFiles.stream().map(MediaFile::getMediaFileId).toList()
         );
+        if (MediaRequestType.lookup(request.getType()).orElse(null) == MediaRequestType.HISTORY) {
+            // A next episode that was watched before starts from the beginning, not at its end
+            userViews.values().removeIf(MediaView::isFinished);
+        }
         boolean includeDetails = request.getIncludeDetails() == null || request.getIncludeDetails();
 
         return mediaFiles.stream()
@@ -211,7 +222,7 @@ public class MediaPersistenceService {
 
     public Map<String, MediaView> findCurrentUserViewsByMediaFileIds(List<String> mediaFileIds) {
         if (mediaFileIds == null || mediaFileIds.isEmpty()) {
-            return Map.of();
+            return new HashMap<>();
         }
 
         return mediaViewRepository.findByMediaFileIdsAndUserId(mediaFileIds, securityUtils.getUsername())

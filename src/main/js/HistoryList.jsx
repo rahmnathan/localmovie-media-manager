@@ -199,8 +199,10 @@ const HistoryCard = ({ group, playMedia, onRemove }) => {
                     <p className="history-card__episode">{episodeText}</p>
                 )}
 
-                {resumeText && (
+                {resumeText ? (
                     <p className="history-card__resume">Resume at {resumeText}</p>
+                ) : group.isSeries && (
+                    <p className="history-card__resume">Up next</p>
                 )}
             </div>
 
@@ -241,8 +243,8 @@ export const HistoryList = ({ media, playMedia, onRefresh }) => {
     if (visibleHistory.length === 0) {
         return (
             <div className="empty-state" role="status">
-                <h2>No viewing history</h2>
-                <p>Your recently watched movies and shows will appear here.</p>
+                <h2>Nothing to continue</h2>
+                <p>Movies and shows you haven't finished will appear here.</p>
             </div>
         );
     }

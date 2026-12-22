@@ -20,7 +20,7 @@ import static org.mockito.Mockito.when;
 class MediaViewClientLocationTest {
     private final ClientInfoProvider clientInfoProvider = mock(ClientInfoProvider.class);
     private final GeoLocationService geoLocationService = mock(GeoLocationService.class);
-    private final MediaViewService service = new MediaViewService(null, null, null, null, clientInfoProvider, geoLocationService);
+    private final MediaViewService service = new MediaViewService(null, null, null, null, clientInfoProvider, geoLocationService, null);
 
     @Test
     void recordsClientAndLocation() {

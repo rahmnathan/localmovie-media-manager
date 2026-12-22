@@ -76,6 +76,16 @@ public class MediaResource {
                 .map(this::addSignedPosterUrl);
     }
 
+    /** The episode to play after this one; 204 when there is none. */
+    @GetMapping(value = "/{mediaFileId}/next", produces = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<MediaFileDto> getNextEpisode(@PathVariable("mediaFileId") String mediaFileId) {
+        return persistenceService.getNextEpisode(mediaFileId)
+                .filter(mediaFile -> !isDemoUser() || isDemoMedia(mediaFile))
+                .map(this::addSignedPosterUrl)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
     @PostMapping(value = "/count")
     public void getMediaCount(@RequestBody MediaRequest mediaRequest, HttpServletResponse response){
         log.info("Received count request: {}", mediaRequest);

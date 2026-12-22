@@ -12,15 +12,15 @@ import com.github.rahmnathan.localmovie.web.filter.ClientInfoProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.HashMap;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -37,6 +37,7 @@ public class MediaViewService {
     private final SecurityUtils securityUtils;
     private final ClientInfoProvider clientInfoProvider;
     private final GeoLocationService geoLocationService;
+    private final EpisodeService episodeService;
 
     @Transactional
     public void addView(String id, Double position, Double duration) {
@@ -70,6 +71,7 @@ public class MediaViewService {
         } else {
             MediaView mediaView = existingView.get();
             mediaView.setPosition(normalizedPosition);
+            mediaView.setHidden(false);
             if (normalizedDuration != null && normalizedDuration > 0) {
                 mediaView.setDuration(normalizedDuration);
             }
@@ -117,34 +119,37 @@ public class MediaViewService {
     }
 
     public long countHistory() {
-        return mediaViewRepository.countRecentByUserId(securityUtils.getUsername(), LocalDateTime.now().minusMonths(6));
+        return getContinueWatching().size();
     }
 
     public List<MediaFile> getHistory(MediaRequest request) {
-        List<String> ids = mediaViewRepository.findRecentMediaFileIdsByUserId(
-                securityUtils.getUsername(),
-                LocalDateTime.now().minusMonths(3),
-                PageRequest.of(request.getPage(), request.getPageSize())
-        );
-
-        log.info("Found {} history ids", ids.size());
-
-        if (ids.isEmpty()) {
-            return List.of();
-        }
-
-        List<MediaFile> files = fileRepository.findByMediaFileIdInWithMediaAndParent(ids);
-        Map<String, MediaFile> byMediaFileId = new HashMap<>(files.size());
-        for (MediaFile file : files) {
-            byMediaFileId.put(file.getMediaFileId(), file);
-        }
-
-        // Preserve history ordering by most recently viewed first.
-        return ids.stream()
-                .map(byMediaFileId::get)
-                .filter(java.util.Objects::nonNull)
+        return getContinueWatching().stream()
+                .skip((long) request.getPage() * request.getPageSize())
+                .limit(request.getPageSize())
                 .toList();
+    }
 
+    /**
+     * What the user would want to go on with, most recently watched first: movies that aren't finished, and for each
+     * series the episode they stopped in, or the next one if they finished it.
+     */
+    private List<MediaFile> getContinueWatching() {
+        List<MediaView> views = mediaViewRepository.findVisibleByUserId(securityUtils.getUsername(), LocalDateTime.now().minusMonths(3));
+        Set<Long> handled = new HashSet<>();
+        List<MediaFile> result = new ArrayList<>();
+        for (MediaView view : views) {
+            MediaFile mediaFile = view.getMediaFile();
+            Long title = EpisodeService.getSeries(mediaFile).orElse(mediaFile).getId();
+            if (!handled.add(title)) {
+                continue;
+            }
+            if (view.isFinished()) {
+                episodeService.findNextEpisode(mediaFile).ifPresent(result::add);
+            } else {
+                result.add(mediaFile);
+            }
+        }
+        return result;
     }
 
     private Double normalizeToSeconds(Double value) {
@@ -168,6 +173,9 @@ public class MediaViewService {
     public void removeFromHistory(String mediaFileId) {
         String username = securityUtils.getUsername();
         log.info("Removing {} from history for user: {}", mediaFileId, username);
-        mediaViewRepository.deleteByMediaFileIdAndUserId(mediaFileId, username);
+        // For a series all of it has to go, or the previous episode would take its place
+        fileRepository.findByMediaFileId(mediaFileId).flatMap(EpisodeService::getSeries).ifPresentOrElse(
+                series -> mediaViewRepository.hideSeries(series.getId(), username),
+                () -> mediaViewRepository.deleteByMediaFileIdAndUserId(mediaFileId, username));
     }
 }

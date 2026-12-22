@@ -25,6 +25,8 @@ import java.util.Optional;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
@@ -56,6 +58,7 @@ class RecommendationServiceTest {
                 viewRepository,
                 fileRepository,
                 recommendationRepository,
+                new CandidateSelector(),
                 new RecommendationPromptBuilder(),
                 new RecommendationResponseParser(new ObjectMapper())
         );
@@ -78,8 +81,7 @@ class RecommendationServiceTest {
         MediaFile c2 = mediaFile("c2", "Top Gun: Maverick", "Action, Drama", "8.3");
         MediaFile c3 = mediaFile("c3", "The Matrix", "Action, Sci-Fi", "8.7");
         MediaFile c4 = mediaFile("c4", "Blade Runner 2049", "Sci-Fi, Thriller", "8.0");
-        when(fileRepository.countCandidatesForRecommendation(anySet())).thenReturn(4L);
-        when(fileRepository.findCandidatesForRecommendationPage(anySet(), any()))
+        when(fileRepository.findAllForRecommendation())
                 .thenReturn(List.of(c1, c2, c3, c4));
 
         when(ollamaClient.generate(anyString())).thenReturn("""
@@ -118,8 +120,7 @@ class RecommendationServiceTest {
         MediaFile c3 = mediaFile("x3", "Heat", "Action, Crime", "8.3");
         MediaFile c4 = mediaFile("x4", "Interstellar", "Sci-Fi, Drama", "8.6");
         MediaFile c5 = mediaFile("x5", "Die Hard", "Action, Thriller", "8.2");
-        when(fileRepository.countCandidatesForRecommendation(anySet())).thenReturn(5L);
-        when(fileRepository.findCandidatesForRecommendationPage(anySet(), any()))
+        when(fileRepository.findAllForRecommendation())
                 .thenReturn(List.of(c1, c2, c3, c4, c5));
 
         when(ollamaClient.generate(anyString())).thenReturn("totally malformed response without ids");
@@ -136,22 +137,55 @@ class RecommendationServiceTest {
         when(viewRepository.findRecentByUserIdWithMedia(eq(USER_ID), any(LocalDateTime.class)))
                 .thenReturn(List.of(new MediaView(watched, mediaUser, 2000.0, 9000.0)));
 
-        MediaFile invalidCandidate = MediaFile.builder()
-                .mediaFileId("bad-1")
-                .mediaFileType(MediaFileType.MOVIE)
-                .media(null)
-                .build();
-        when(fileRepository.countCandidatesForRecommendation(anySet())).thenReturn(1L);
-        when(fileRepository.findCandidatesForRecommendationPage(anySet(), any()))
-                .thenReturn(List.of(invalidCandidate));
-
-        when(ollamaClient.generate(anyString())).thenReturn("not parseable");
+        when(fileRepository.findAllForRecommendation())
+                .thenReturn(List.of(watched));
 
         recommendationService.generateRecommendationsForUser(USER_ID);
 
         verify(recommendationRepository, never()).deleteByMediaUserUserId(anyString());
         verify(recommendationRepository, never()).save(any());
     }
+
+    @Test
+    void generateRecommendations_neverOffersAWatchedSeries() {
+        MediaFile series = mediaFile("series", "The Wire", "Crime, Drama", "9.3");
+        MediaFile season = MediaFile.builder().mediaFileType(MediaFileType.SEASON).parent(series).build();
+        MediaFile episode = MediaFile.builder().mediaFileId("episode").mediaFileType(MediaFileType.EPISODE).parent(season)
+                .media(Media.builder().title("The Target").build()).build();
+        when(viewRepository.findRecentByUserIdWithMedia(eq(USER_ID), any(LocalDateTime.class)))
+                .thenReturn(List.of(new MediaView(episode, mediaUser, 1200.0, 3600.0)));
+        when(fileRepository.findAllForRecommendation())
+                .thenReturn(List.of(series, mediaFile("other", "Heat", "Crime, Drama", "8.3")));
+        when(ollamaClient.generate(anyString())).thenReturn("");
+
+        recommendationService.generateRecommendationsForUser(USER_ID);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(ollamaClient).generate(prompt.capture());
+        assertTrue(prompt.getValue().contains("- The Wire"));
+        assertFalse(prompt.getValue().contains("series | The Wire"));
+        assertTrue(prompt.getValue().contains("other | Heat"));
+    }
+
+    @Test
+    void generateRecommendations_ignoresTitlesThatWereOnlyOpened() {
+        MediaFile watched = mediaFile("watched", "Alien", "Horror, Sci-Fi", "8.5");
+        MediaFile opened = mediaFile("opened", "Heat", "Crime, Drama", "8.3");
+        when(viewRepository.findRecentByUserIdWithMedia(eq(USER_ID), any(LocalDateTime.class)))
+                .thenReturn(List.of(new MediaView(opened, mediaUser, 20.0, 9000.0), new MediaView(watched, mediaUser, 5000.0, 7000.0)));
+        when(fileRepository.findAllForRecommendation()).thenReturn(List.of(watched, opened));
+        when(ollamaClient.generate(anyString())).thenReturn("");
+
+        recommendationService.generateRecommendationsForUser(USER_ID);
+
+        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
+        verify(ollamaClient).generate(prompt.capture());
+        assertTrue(prompt.getValue().contains("- Alien"));
+        assertFalse(prompt.getValue().contains("- Heat"));
+        assertTrue(prompt.getValue().contains("opened | Heat"));
+    }
+
+    private long nextId = 1;
 
     private MediaFile mediaFile(String id, String title, String genre, String imdbRating) {
         Media media = Media.builder()
@@ -162,6 +196,7 @@ class RecommendationServiceTest {
                 .build();
 
         return MediaFile.builder()
+                .id(nextId++)
                 .mediaFileId(id)
                 .mediaFileType(MediaFileType.MOVIE)
                 .media(media)

@@ -1,7 +1,7 @@
 package com.github.rahmnathan.localmovie.media.recommendation;
 
-import com.github.rahmnathan.localmovie.data.MediaFileType;
 import com.github.rahmnathan.localmovie.media.recommendation.ollama.OllamaClient;
+import com.github.rahmnathan.localmovie.persistence.EpisodeService;
 import com.github.rahmnathan.localmovie.persistence.entity.*;
 import com.github.rahmnathan.localmovie.persistence.repository.MediaFileRepository;
 import com.github.rahmnathan.localmovie.persistence.repository.MediaRecommendationRepository;
@@ -9,13 +9,11 @@ import com.github.rahmnathan.localmovie.persistence.repository.MediaUserReposito
 import com.github.rahmnathan.localmovie.persistence.repository.MediaViewRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -25,7 +23,6 @@ public class RecommendationService {
     private static final int MAX_RECOMMENDATIONS = 10;
     private static final int MIN_ACCEPTABLE_RECOMMENDATIONS = 4;
     private static final int MAX_HISTORY_FOR_PROMPT = 12;
-    private static final int MAX_CANDIDATES_FOR_PROMPT = 24;
     private static final int MAX_REASON_LENGTH = 180;
 
     private final OllamaClient ollamaClient;
@@ -33,6 +30,7 @@ public class RecommendationService {
     private final MediaViewRepository viewRepository;
     private final MediaFileRepository fileRepository;
     private final MediaRecommendationRepository recommendationRepository;
+    private final CandidateSelector candidateSelector;
     private final RecommendationPromptBuilder promptBuilder;
     private final RecommendationResponseParser responseParser;
 
@@ -55,19 +53,21 @@ public class RecommendationService {
         int existingCount = recommendationRepository.findByMediaUserUserIdOrderByRankAsc(userId).size();
 
         // Get user's watch history (movies/series they've watched)
-        List<MediaFile> watchHistory = getWatchHistory(userId);
-        if (watchHistory.isEmpty()) {
+        List<MediaFile> watchedTitles = isActive(userId) ? getWatchedTitles(userId) : List.of();
+        if (watchedTitles.isEmpty()) {
             log.info("No watch history for user {}, skipping recommendations", userId);
             return GenerationReport.skipped(userId, "no_watch_history");
         }
 
+        List<MediaFile> watchHistory = watchedTitles.stream().limit(MAX_HISTORY_FOR_PROMPT).toList();
+
         // Get IDs of watched content to exclude
-        Set<String> watchedIds = watchHistory.stream()
+        Set<String> watchedIds = watchedTitles.stream()
                 .map(MediaFile::getMediaFileId)
                 .collect(Collectors.toSet());
 
         // Get candidate movies/series for recommendation (unwatched)
-        List<MediaFile> candidates = getCandidateMedia(watchedIds);
+        List<MediaFile> candidates = candidateSelector.select(fileRepository.findAllForRecommendation(), watchedTitles, watchedIds);
         if (candidates.isEmpty()) {
             log.info("No unwatched candidates for user {}", userId);
             return GenerationReport.skipped(userId, "no_candidates");
@@ -141,35 +141,19 @@ public class RecommendationService {
         return report;
     }
 
-    private List<MediaFile> getWatchHistory(String userId) {
-        // Get recently watched movies and series (not episodes - we want the parent series)
-        return viewRepository.findRecentByUserIdWithMedia(userId, LocalDateTime.now().minusMonths(6))
-                .stream()
+    /** Everything the user ever watched for more than a moment, most recent first, with episodes counted as their series. */
+    private List<MediaFile> getWatchedTitles(String userId) {
+        return viewRepository.findRecentByUserIdWithMedia(userId, LocalDateTime.of(2000, 1, 1, 0, 0)).stream()
+                .filter(view -> !view.isBarelyStarted())
                 .map(MediaView::getMediaFile)
-                .filter(mf -> mf.getMedia() != null)
-                .filter(mf -> mf.getMediaFileType() == MediaFileType.MOVIE ||
-                        mf.getMediaFileType() == MediaFileType.EPISODE)
-                .limit(MAX_HISTORY_FOR_PROMPT)
+                .map(mediaFile -> EpisodeService.getSeries(mediaFile).orElse(mediaFile))
+                .filter(mediaFile -> mediaFile.getMedia() != null)
+                .distinct()
                 .toList();
     }
 
-    private List<MediaFile> getCandidateMedia(Set<String> excludeIds) {
-        // Get movies and series that haven't been watched.
-        // We avoid ORDER BY RANDOM() because it full-sorts candidates and becomes expensive as the library grows.
-        // Instead, pick a random page over a deterministic indexed order.
-        Set<String> safeExcludeIds = excludeIds.isEmpty() ? Set.of("__none__") : excludeIds;
-        long candidateCount = fileRepository.countCandidatesForRecommendation(safeExcludeIds);
-        if (candidateCount <= 0) {
-            return List.of();
-        }
-
-        int totalPages = (int) Math.max(1, Math.ceil((double) candidateCount / MAX_CANDIDATES_FOR_PROMPT));
-        int page = ThreadLocalRandom.current().nextInt(totalPages);
-
-        return fileRepository.findCandidatesForRecommendationPage(
-                safeExcludeIds,
-                PageRequest.of(page, MAX_CANDIDATES_FOR_PROMPT)
-        );
+    private boolean isActive(String userId) {
+        return !viewRepository.findRecentByUserIdWithMedia(userId, LocalDateTime.now().minusMonths(6)).isEmpty();
     }
 
     private List<RecommendationResult> toRecommendationResults(List<RecommendationResponseParser.ParsedRecommendation> parsed) {
@@ -233,64 +217,25 @@ public class RecommendationService {
         return "Matches your interest in " + String.join(", ", genres.stream().limit(2).toList()) + ".";
     }
 
+    /** The candidates come sorted by how well they match. */
     private List<RecommendationResult> buildFallbackRecommendations(List<MediaFile> watchHistory, List<MediaFile> candidates) {
-        Map<String, Long> preferredGenres = promptBuilder.extractTopGenres(watchHistory, 8).stream()
-                .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
-
-        Comparator<ScoredCandidate> comparator = Comparator
-                .comparingDouble(ScoredCandidate::score).reversed()
-                .thenComparing(scored -> scored.mediaFile().getMedia().getTitle(), String.CASE_INSENSITIVE_ORDER);
-
-        List<ScoredCandidate> scoredCandidates = candidates.stream()
-                .filter(candidate -> candidate.getMedia() != null)
-                .collect(Collectors.toMap(
-                        MediaFile::getMediaFileId,
-                        candidate -> candidate,
-                        (first, ignored) -> first,
-                        LinkedHashMap::new
-                ))
-                .values().stream()
-                .map(candidate -> scoreCandidate(candidate, preferredGenres))
-                .sorted(comparator)
-                .limit(MAX_RECOMMENDATIONS)
-                .toList();
+        Set<String> preferredGenres = promptBuilder.extractTopGenres(watchHistory, 8).stream()
+                .map(Map.Entry::getKey)
+                .collect(Collectors.toSet());
 
         List<RecommendationResult> results = new ArrayList<>();
-        int rank = 1;
-        for (ScoredCandidate scoredCandidate : scoredCandidates) {
-            String reason = scoredCandidate.matchedGenres().isEmpty()
+        for (MediaFile candidate : candidates.stream().limit(MAX_RECOMMENDATIONS).toList()) {
+            List<String> matchedGenres = promptBuilder.splitGenres(candidate.getMedia().getGenre()).stream()
+                    .filter(preferredGenres::contains)
+                    .limit(2)
+                    .toList();
+            String reason = matchedGenres.isEmpty()
                     ? "Strong unwatched pick aligned with your recent viewing."
-                    : "Because you often watch " + String.join(", ", scoredCandidate.matchedGenres().stream().limit(2).toList()) + ".";
-            results.add(new RecommendationResult(scoredCandidate.mediaFile(), sanitizeReason(reason, scoredCandidate.mediaFile()), rank++));
+                    : "Because you often watch " + String.join(", ", matchedGenres) + ".";
+            results.add(new RecommendationResult(candidate, sanitizeReason(reason, candidate), results.size() + 1));
         }
 
         return results;
-    }
-
-    private ScoredCandidate scoreCandidate(MediaFile candidate, Map<String, Long> preferredGenres) {
-        List<String> candidateGenres = promptBuilder.splitGenres(candidate.getMedia().getGenre());
-        List<String> matchedGenres = candidateGenres.stream()
-                .filter(preferredGenres::containsKey)
-                .toList();
-
-        double genreScore = matchedGenres.stream()
-                .mapToDouble(g -> preferredGenres.getOrDefault(g, 0L))
-                .sum();
-
-        double imdbScore = parseImdbRating(candidate.getMedia().getImdbRating());
-        double totalScore = (genreScore * 10.0) + imdbScore;
-        return new ScoredCandidate(candidate, totalScore, matchedGenres);
-    }
-
-    private double parseImdbRating(String imdbRating) {
-        if (imdbRating == null || imdbRating.isBlank()) {
-            return 0.0;
-        }
-        try {
-            return Double.parseDouble(imdbRating.trim());
-        } catch (NumberFormatException e) {
-            return 0.0;
-        }
     }
 
     private boolean isLowQuality(List<RecommendationResult> results, int candidateCount) {
@@ -395,6 +340,4 @@ public class RecommendationService {
     }
 
     private record RecommendationResult(MediaFile mediaFile, String reason, int rank) {}
-
-    private record ScoredCandidate(MediaFile mediaFile, double score, List<String> matchedGenres) {}
 }
