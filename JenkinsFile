@@ -80,6 +80,17 @@ spec:
                 sh 'mvn test'
             }
         }
+        stage('Web UI Smoke Test') {
+            steps {
+                // Uses the web UI that 'mvn test' just built into target/classes
+                sh './scripts/ui-smoke-test.sh'
+            }
+            post {
+                failure {
+                    archiveArtifacts artifacts: 'target/ui-smoke-test/*.png', allowEmptyArchive: true
+                }
+            }
+        }
         stage('Package & Deploy Jar to Artifactory') {
             steps {
                 script {

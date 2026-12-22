@@ -29,6 +29,7 @@
     "@babel/preset-env": "8.1.5",
     "@babel/preset-react": "8.1.5",
     "babel-loader": "10.1.1",
+    "playwright-core": "1.66.1",
     "webpack": "5.113.0",
     "webpack-bundle-analyzer": "^5.1.0",
     "webpack-cli": "7.3.3"
