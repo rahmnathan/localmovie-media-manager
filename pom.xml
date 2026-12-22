@@ -356,12 +356,4 @@
             </resource>
         </resources>
     </build>
-
-    <repositories>
-        <repository>
-            <id>artifactory</id>
-            <name>artifactory-releases</name>
-            <url>https://artifactory.nathanrahm.com/artifactory/rahmnathan-libraries</url>
-        </repository>
-    </repositories>
 </project>

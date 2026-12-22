@@ -140,6 +140,10 @@ const checks = {
         await category(page, 'Show personalized recommendations');
         await visible(page.locator('.recommendation-card', { hasText: 'Recommended Movie' }));
     },
+    'recommendations open from a direct link': async page => {
+        await page.goto(`${baseUrl}/?type=recommendations`);
+        await visible(page.locator('.recommendation-card', { hasText: 'Recommended Movie' }));
+    },
     'detail dialog opens': async page => {
         await page.goto(baseUrl);
         await card(page, 'Smoke Movie').getByRole('button', { name: 'View details' }).click();

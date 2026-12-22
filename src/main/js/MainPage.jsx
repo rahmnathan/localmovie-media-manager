@@ -339,14 +339,14 @@ export function MainPage() {
         search(navigationState.order, navigationState.genre, '', type, parent.parentId);
     }, [navigationPath, search, navigationState.order, navigationState.genre]);
 
-    const showEmptyState = !error && !isInitialLoad && media.length === 0 && totalCount === 0;
-
     // Favorites are now filtered server-side
     const displayMedia = media;
 
     const showFavoritesEmpty = navigationState.type?.toUpperCase() === FAVORITES_TYPE && displayMedia.length === 0 && !isInitialLoad;
     const isHistoryView = navigationState.type?.toUpperCase() === HISTORY_TYPE;
     const isRecommendationsView = navigationState.type?.toUpperCase() === RECOMMENDATIONS_TYPE;
+    // Recommendations aren't in `media`; RecommendationsList has its own empty state
+    const showEmptyState = !error && !isInitialLoad && !isRecommendationsView && media.length === 0 && totalCount === 0;
 
     // Show breadcrumb only when navigating into series/seasons (not for special views)
     const showBreadcrumb = navigationPath.length > 1 &&

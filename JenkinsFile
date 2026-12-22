@@ -14,6 +14,8 @@ spec:
     volumeMounts:
       - name: docker
         mountPath: /var/run/docker.sock
+      - name: maven-cache
+        mountPath: /home/jenkins/.m2
     securityContext:
       runAsGroup: 998 # docker group on K8s node
       runAsUser: 1000 # jenkins user in container
@@ -26,6 +28,9 @@ spec:
     - name: docker
       hostPath:
         path: '/var/run/docker.sock'
+    - name: maven-cache # must exist: docker repo, kubernetes/jenkins/maven-cache-pvc.yml
+      persistentVolumeClaim:
+        claimName: maven-cache
 """
         }
     }
@@ -33,6 +38,11 @@ spec:
     tools {
         maven 'Maven'
         jdk 'Java 25'
+    }
+
+    environment {
+        // 'mvn test' builds the web UI. Later stages package that same, smoke-tested build instead of rebuilding it.
+        SKIP_WEB_UI_BUILD = '-Dskip.installnodenpm -Dskip.npm -Dskip.webpack'
     }
 
     stages {
@@ -101,7 +111,7 @@ spec:
 
                     buildInfo = Artifactory.newBuildInfo()
 
-                    rtMaven.run pom: 'pom.xml', goals: 'install -DskipTests', buildInfo: buildInfo
+                    rtMaven.run pom: 'pom.xml', goals: "install -DskipTests ${SKIP_WEB_UI_BUILD}", buildInfo: buildInfo
                 }
             }
         }
@@ -110,7 +120,7 @@ spec:
                 DOCKERHUB = credentials('Dockerhub')
             }
             steps {
-                sh 'mvn spring-boot:build-image -DskipTests -Ddocker.password="$DOCKERHUB_PSW" -Ddocker.publish=true -Dspring-boot.build-image.builder=paketobuildpacks/builder-jammy-base'
+                sh 'mvn spring-boot:build-image -DskipTests $SKIP_WEB_UI_BUILD -Ddocker.password="$DOCKERHUB_PSW" -Ddocker.publish=true -Dspring-boot.build-image.builder=paketobuildpacks/builder-jammy-base'
             }
         }
         stage('Deploy to Kubernetes') {
@@ -219,6 +229,8 @@ spec:
     post {
         always {
             junit 'target/surefire-reports/*.xml'
+            // 'install' copies each build's ~180 MB jar into the persistent Maven cache; nothing reads it from there
+            sh 'rm -rf ~/.m2/repository/com/github/rahmnathan'
         }
     }
 }
