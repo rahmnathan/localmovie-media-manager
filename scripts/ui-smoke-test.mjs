@@ -154,6 +154,8 @@ const checks = {
         await page.goto(`${baseUrl}/?type=history`);
         await page.locator('.history-card', { hasText: 'Watched Movie' }).click();
         await page.waitForURL('**/play/**');
+        // The address changes before the player has loaded; going back before that never leaves the list
+        await page.locator('.video-player video').waitFor({ state: 'attached' });
         const reloaded = page.waitForRequest(request => request.method() === 'POST' && request.postData()?.includes('istory'), { timeout: 5000 });
         await page.goBack();
         await reloaded;
