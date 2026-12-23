@@ -77,6 +77,23 @@ class SubtitleJobServiceTest {
     }
 
     @Test
+    void saveEmbeddedSubtitle_replacesEarlierSubtitleAndDropsWaitingSearches() {
+        MediaFile mediaFile = MediaFile.builder().id(7L).mediaFileId("movie").build();
+        MediaSubtitle earlier = MediaSubtitle.builder().mediaFile(mediaFile).languageCode("en").format("vtt")
+                .subtitleContent("other timing").opensubtitlesId("123").build();
+        SubtitleJob waiting = SubtitleJob.builder().status(SubtitleJobStatus.QUEUED).forceRefresh(true).build();
+        when(subtitleRepository.findByMediaFileIdAndLanguageCode(7L, "en")).thenReturn(Optional.of(earlier));
+        when(subtitleJobRepository.findAllByMediaFileIdAndStatusIn(eq(7L), any())).thenReturn(List.of(waiting));
+
+        subtitleJobService.saveEmbeddedSubtitle(mediaFile, "WEB\0VTT");
+
+        verify(subtitleRepository).save(earlier);
+        assertEquals("WEBVTT", earlier.getSubtitleContent());
+        assertNull(earlier.getOpensubtitlesId());
+        assertEquals(SubtitleJobStatus.SUCCEEDED, waiting.getStatus());
+    }
+
+    @Test
     void processSubtitleJobs_whenDisabled_doesNothing() {
         when(openSubtitlesConfig.isEnabled()).thenReturn(false);
 

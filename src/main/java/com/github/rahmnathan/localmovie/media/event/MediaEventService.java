@@ -74,6 +74,12 @@ public class MediaEventService {
         }
     }
 
+    /** Stores the subtitle that was inside the original of a converted file. */
+    public void handleEmbeddedSubtitle(MediaPath output, String content) {
+        persistenceService.getMediaFileByPath(output)
+                .ifPresent(mediaFile -> subtitleJobService.saveEmbeddedSubtitle(mediaFile, content));
+    }
+
     /**
      * Whether a file reported as new is already in the library, e.g. because its disk was offline for a while. For
      * folders any disk counts: a series can be spread over several, and recreating its entry would drop all episodes.

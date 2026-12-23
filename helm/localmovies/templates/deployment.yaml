@@ -130,8 +130,8 @@ spec:
             server: 10.0.0.195
             path: /LocalMedia5
         - name: application-config
-          configMap:
-            name: localmovies
+          secret:
+            secretName: localmovies-config
             items:
               - key: application.yml
                 path: application.yml

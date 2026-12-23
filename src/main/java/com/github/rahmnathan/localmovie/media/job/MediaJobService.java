@@ -44,6 +44,7 @@ public class MediaJobService {
     private static final String JOB_ID_METRIC_TAG = "jobId";
     private static final int MAX_FAILED_UPDATES = 120; // one hour
     private static final int MISSING_JOB_GRACE_MINUTES = 10;
+    private static final long MAX_SUBTITLE_BYTES = 5 * 1024 * 1024;
 
     private final MediaJobRepository mediaJobRepository;
     private final KubernetesService kubernetesService;
@@ -185,6 +186,7 @@ public class MediaJobService {
             log.info("Launching video conversion for jobId: {}", jobId);
             File stagingOutputFile = getStagingOutputFile(mediaJob);
             Files.deleteIfExists(stagingOutputFile.toPath());
+            Files.deleteIfExists(getSubtitleFile(mediaJob));
             videoConverter.launchVideoConverter(jobId, inputFile, stagingOutputFile, preferredAudioLanguages(mediaJob));
             setStatus(mediaJob, MediaJobStatus.RUNNING);
         } catch (KubernetesClientException e) {
@@ -240,6 +242,7 @@ public class MediaJobService {
         } else if (jobStatus.get() == MediaJobStatus.FAILED) {
             log.warn("Found failed job, keeping the original: {}", mediaJob.getInputFile());
             Files.deleteIfExists(getStagingOutputFile(mediaJob).toPath());
+            Files.deleteIfExists(getSubtitleFile(mediaJob));
             setStatus(mediaJob, MediaJobStatus.FAILED);
             deleteKubernetesJob(mediaJob);
         }
@@ -271,7 +274,26 @@ public class MediaJobService {
         } catch (InvalidMediaException e) {
             log.info("Failed to handle create event for output file: {}", output);
         }
+        storeSubtitle(mediaJob);
         return true;
+    }
+
+    /** Best effort: when this fails, the subtitle comes from OpenSubtitles like for files that have none. */
+    private void storeSubtitle(MediaJob mediaJob) {
+        Path subtitle = getSubtitleFile(mediaJob);
+        try {
+            if (!Files.exists(subtitle)) {
+                return;
+            }
+            if (Files.size(subtitle) <= MAX_SUBTITLE_BYTES) {
+                mediaEventService.handleEmbeddedSubtitle(MediaPath.parse(mediaJob.getOutputFile()), Files.readString(subtitle));
+            } else {
+                log.warn("Ignoring oversized subtitle file: {}", subtitle);
+            }
+            Files.delete(subtitle);
+        } catch (IOException | InvalidMediaException | RuntimeException e) {
+            log.warn("Failed to store the subtitle of {}", mediaJob.getOutputFile(), e);
+        }
     }
 
     /** An output newer than the job was moved into place by an earlier run; an older one is a previous copy. */
@@ -306,6 +328,11 @@ public class MediaJobService {
     private void setStatus(MediaJob mediaJob, MediaJobStatus status) {
         mediaJob.setStatus(status.name());
         mediaJobRepository.save(mediaJob);
+    }
+
+    /** Written by convert.sh when the original has English subtitles. */
+    private Path getSubtitleFile(MediaJob mediaJob) {
+        return Path.of(mediaJob.getOutputFile() + ".vtt.partial~");
     }
 
     private File getStagingOutputFile(MediaJob mediaJob) {

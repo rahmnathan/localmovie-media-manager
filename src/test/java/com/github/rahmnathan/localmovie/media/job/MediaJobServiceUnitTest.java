@@ -107,6 +107,37 @@ class MediaJobServiceUnitTest {
     }
 
     @Test
+    void storesTheSubtitleOfTheOriginal() throws Exception {
+        MediaJob job = job("Movie", MediaJobStatus.RUNNING);
+        Files.writeString(Path.of(job.getOutputFile() + ".partial~"), "converted");
+        Path subtitle = Files.writeString(Path.of(job.getOutputFile() + ".vtt.partial~"), "WEBVTT");
+        running(job, MediaJobStatus.SUCCEEDED);
+
+        service.updateJobStatus();
+
+        assertEquals("SUCCEEDED", job.getStatus());
+        assertFalse(Files.exists(subtitle));
+        // After the entry was added, because that may queue a search that this replaces
+        InOrder order = inOrder(eventService);
+        order.verify(eventService).handleConvertedFile(any(), any());
+        order.verify(eventService).handleEmbeddedSubtitle(argThat(path -> path.getAbsolutePath().equals(job.getOutputFile())), eq("WEBVTT"));
+    }
+
+    @Test
+    void unusableSubtitleDoesNotFailTheConversion() throws Exception {
+        MediaJob job = job("Movie", MediaJobStatus.RUNNING);
+        Files.writeString(Path.of(job.getOutputFile() + ".partial~"), "converted");
+        Files.writeString(Path.of(job.getOutputFile() + ".vtt.partial~"), "WEBVTT");
+        running(job, MediaJobStatus.SUCCEEDED);
+        doThrow(new IllegalStateException("can't store it")).when(eventService).handleEmbeddedSubtitle(any(), any());
+
+        service.updateJobStatus();
+
+        assertEquals("SUCCEEDED", job.getStatus());
+        verify(kubernetesService).deleteJob(job.getJobId());
+    }
+
+    @Test
     void repeatsTheLastStepsAfterAnError() throws Exception {
         MediaJob job = job("Movie", MediaJobStatus.RUNNING);
         Files.writeString(Path.of(job.getOutputFile() + ".partial~"), "converted");
@@ -142,6 +173,7 @@ class MediaJobServiceUnitTest {
         MediaJob job = job("Movie", MediaJobStatus.RUNNING);
         Files.writeString(Path.of(job.getOutputFile()), "previous copy");
         Files.writeString(Path.of(job.getOutputFile() + ".partial~"), "half");
+        Files.writeString(Path.of(job.getOutputFile() + ".vtt.partial~"), "WEBVTT");
         running(job, MediaJobStatus.FAILED);
 
         service.updateJobStatus();
@@ -150,6 +182,7 @@ class MediaJobServiceUnitTest {
         assertTrue(new File(job.getInputFile()).exists());
         assertEquals("previous copy", Files.readString(Path.of(job.getOutputFile())));
         assertFalse(new File(job.getOutputFile() + ".partial~").exists());
+        assertFalse(new File(job.getOutputFile() + ".vtt.partial~").exists());
         verifyNoInteractions(eventService);
     }
 

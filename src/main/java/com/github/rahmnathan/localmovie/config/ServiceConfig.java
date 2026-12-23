@@ -63,7 +63,7 @@ public class ServiceConfig {
         private boolean enabled;
         private boolean syncEnabled;
         @NotBlank
-        private String syncImage = "ghcr.io/smacke/ffsubsync:latest";
+        private String syncImage = "ghcr.io/smacke/ffsubsync:0.5.1@sha256:b223c2deae9e89f6a4d9b329cf21d4ffabb3e6099e5831a8212fc6cd757175be";
         @Min(1)
         private int syncTimeoutSeconds = 300;
         @Min(1)

@@ -328,6 +328,27 @@ public class SubtitleJobService {
         }
     }
 
+    /**
+     * Saves a subtitle that came with the video. Its timing fits that video, so it replaces an earlier one, and
+     * searches that are still waiting are dropped.
+     */
+    public void saveEmbeddedSubtitle(MediaFile mediaFile, String content) {
+        upsertSubtitle(mediaFile, SubtitleResult.builder()
+                .content(content.replace("\0", "")) // PostgreSQL can't store it
+                .languageCode("en")
+                .format("vtt")
+                .build());
+
+        List<SubtitleJob> waiting = subtitleJobRepository.findAllByMediaFileIdAndStatusIn(mediaFile.getId(),
+                Set.of(SubtitleJobStatus.QUEUED, SubtitleJobStatus.QUOTA_EXCEEDED));
+        waiting.forEach(job -> {
+            job.setStatus(SubtitleJobStatus.SUCCEEDED);
+            job.setErrorMessage(null);
+        });
+        subtitleJobRepository.saveAll(waiting);
+        log.info("Saved the subtitle that came with MediaFile: {}", mediaFile.getMediaFileId());
+    }
+
     private void upsertSubtitle(MediaFile mediaFile, SubtitleResult subtitle) {
         Long mediaFileId = mediaFile.getId();
         String language = normalizeLanguage(subtitle.getLanguageCode());

@@ -2,6 +2,9 @@
 # Converts one video to a Chromecast-compatible MP4 and checks the result. Runs inside the ffmpeg job started by
 # FfmpegVideoConverter. The original is deleted once this exits 0, so every doubt about the output must exit non-zero.
 #
+# The output has no subtitles. An English text track of the input is saved next to it (see save_subtitles), and the app
+# stores that in its database.
+#
 # Usage: convert.sh INPUT OUTPUT PREFERRED_LANGUAGES
 #   PREFERRED_LANGUAGES: comma-separated audio language codes, best first (e.g. "spa,es,eng,en")
 set -uo pipefail
@@ -9,6 +12,7 @@ set -uo pipefail
 input="$1"
 output="$2"
 languages="$3"
+subtitles="${output%.partial~}.vtt.partial~" # MediaJobService expects this name
 
 fail() { echo "CONVERSION REJECTED: $*" >&2; exit 1; }
 # Not worth a retry: FfmpegVideoConverter tells Kubernetes to give up on this exit code.
@@ -46,6 +50,55 @@ select_audio() {
         END { print best }'
 }
 
+# Prints the indexes of up to 3 English text subtitle tracks, best first: plain subtitles before those for the hard of
+# hearing, then in file order. Leaves out commentary and tracks that only cover signs or foreign dialogue. Image based
+# subtitles (Blu-ray, DVD) can't be converted to text.
+select_subtitles() {
+    probe -select_streams s -of compact=p=0 \
+        -show_entries stream=index,codec_name:stream_disposition=forced,comment,hearing_impaired:stream_tags=language,title \
+        "$1" | awk -F'|' '
+        /^index=/ {
+            index_ = ""; text = 0; english = 0; skip = 0; sdh = 0
+            for (i = 1; i <= NF; i++) {
+                eq = match($i, /=/); key = substr($i, 1, eq - 1); value = tolower(substr($i, eq + 1))
+                if (key == "index") index_ = value
+                else if (key == "codec_name") text = value ~ /^(subrip|ass|ssa|mov_text|webvtt|text)$/
+                else if (key == "tag:language") english = value ~ /^en(g|$|-)/
+                else if ((key == "disposition:forced" || key == "disposition:comment") && value == 1) skip = 1
+                else if (key == "disposition:hearing_impaired" && value == 1) sdh = 1
+                else if (key == "tag:title" && value ~ /forced|foreign|sign|song|commentary/) skip = 1
+                else if (key == "tag:title" && value ~ /sdh|hearing|(^|[^a-z])cc([^a-z]|$)/) sdh = 1
+            }
+            if (text && english && !skip) print sdh, index_
+        }' | sort -n -k1,1 -k2,2 | head -n 3 | cut -d' ' -f2
+}
+
+# Best effort: without a usable track the app searches OpenSubtitles instead.
+save_subtitles() {
+    local tracks work track cues args=()
+    mapfile -t tracks < <(select_subtitles "$input")
+    if [ "${#tracks[@]}" -eq 0 ]; then
+        echo "No English text subtitles in the original"
+        return
+    fi
+    work="$("${as_owner[@]}" mktemp -d)" || return
+    for track in "${tracks[@]}"; do
+        args+=(-map "0:$track" -f webvtt "$work/$track.vtt")
+    done
+    timeout 1800 "${as_owner[@]}" ffmpeg -nostdin -nostats -v error -i "$input" "${args[@]}" \
+        || echo "Reading the subtitles of the original failed"
+    for track in "${tracks[@]}"; do
+        # Fewer than one line a minute is an unmarked track for foreign dialogue only
+        cues="$(grep -c -e '-->' "$work/$track.vtt" 2> /dev/null)"
+        if awk -v c="${cues:-0}" -v s="$1" 'BEGIN { exit !(c > 0 && c >= s / 60) }'; then
+            "${as_owner[@]}" cp "$work/$track.vtt" "$subtitles" && echo "Saved subtitle stream $track ($cues lines)"
+            break
+        fi
+        echo "Not using subtitle stream $track: only ${cues:-0} lines"
+    done
+    rm -rf "$work"
+}
+
 duration() { probe -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "$1"; }
 count_streams() { probe -select_streams "$2" -show_entries stream=index -of csv=p=0 "$1" | grep -c '[0-9]'; }
 
@@ -81,3 +134,6 @@ if [[ "$input_seconds" =~ ^[0-9.]+$ ]]; then
         || reject "output is ${output_seconds}s long, input is ${input_seconds}s"
 fi
 echo "Conversion checked: ${output_seconds}s of ${input_seconds}s"
+
+save_subtitles "$output_seconds"
+exit 0

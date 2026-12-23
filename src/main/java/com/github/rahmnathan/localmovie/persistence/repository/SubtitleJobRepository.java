@@ -20,6 +20,7 @@ public interface SubtitleJobRepository extends CrudRepository<SubtitleJob, Long>
     List<SubtitleJob> findTop5ByStatusOrderByCreatedAsc(SubtitleJobStatus status);
     List<SubtitleJob> findAllByStatusAndUpdatedBefore(SubtitleJobStatus status, LocalDateTime updatedBefore);
     List<SubtitleJob> findAllByStatus(SubtitleJobStatus status);
+    List<SubtitleJob> findAllByMediaFileIdAndStatusIn(Long mediaFileId, Set<SubtitleJobStatus> statuses);
     boolean existsByMediaFileIdAndStatusIn(Long mediaFileId, Set<SubtitleJobStatus> statuses);
     boolean existsByMediaFileIdAndImdbIdAndStatusAndUpdatedAfter(Long mediaFileId, String imdbId, SubtitleJobStatus status, LocalDateTime updatedAfter);
     @EntityGraph(attributePaths = "mediaFile")

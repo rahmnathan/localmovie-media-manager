@@ -41,13 +41,13 @@ service:
   notificationsEnabled: false
   conversion-service:
     enabled: true
-  # Secrets (stream.hmac.key, omdb.apiKey, opensubtitles.*) are provided via configmap from SOPS-encrypted secrets.yaml
+  # Secrets (stream.hmac.key, omdb.apiKey, opensubtitles.*) are provided via the localmovies-config Secret from SOPS-encrypted secrets.yaml
   omdb:
     enabled: true
   opensubtitles:
     enabled: true
     syncEnabled: true
-    syncImage: ghcr.io/smacke/ffsubsync:latest
+    syncImage: ghcr.io/smacke/ffsubsync:0.5.1@sha256:b223c2deae9e89f6a4d9b329cf21d4ffabb3e6099e5831a8212fc6cd757175be
     syncTimeoutSeconds: 300
     syncMaxOffsetSeconds: 180
     staleRunningJobTimeoutMinutes: 20
@@ -69,7 +69,7 @@ spring:
   datasource:
     url: jdbc:postgresql://postgres-rw.postgres-18.svc.cluster.local:5432/localmovies
     username: localmovies
-    # password provided via configmap from SOPS-encrypted secrets.yaml
+    # password provided via the localmovies-config Secret from SOPS-encrypted secrets.yaml
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     hibernate:
