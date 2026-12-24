@@ -7,6 +7,9 @@ server:
   port: 8080
   ssl:
     enabled: false
+  compression:
+    enabled: true # Text only; posters and video are already compressed
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json,text/plain,text/vtt
 
 service:
   directoryMonitor:

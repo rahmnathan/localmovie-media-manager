@@ -5,6 +5,9 @@ server:
   port: 8080
   ssl:
     enabled: false
+  compression:
+    enabled: true
+    mime-types: text/html,text/css,text/javascript,application/javascript,application/json,text/plain,text/vtt
 service:
   stream:
     hmac:
